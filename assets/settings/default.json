@@ -25,6 +25,9 @@
   // 8. "Cursor"
   // 9. "None"
   "base_keymap": "Zed",
+
+  // The display language of the Zed user interface.
+  "ui_language": "zh-CN",
   // The name of a font to use for rendering text in the editor
   // ".ZedMono" currently aliases to Lilex
   // but this may change in the future.

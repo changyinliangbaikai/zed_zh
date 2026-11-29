@@ -136,7 +136,8 @@ use client::{ErrorCode, ErrorExt as _, RpcError};
 use fs::{TrashId, TrashRestoreError};
 use futures::channel::mpsc;
 use gpui::{
-    AppContext, AsyncApp, IntoElement, PromptLevel, SharedString, Styled, Task, WeakEntity,
+    AppContext, AsyncApp, IntoElement, PromptButton, PromptLevel, SharedString, Styled, Task,
+    WeakEntity,
 };
 use markdown::{Markdown, MarkdownElement};
 use project::Project;
@@ -152,6 +153,7 @@ use workspace::{
     },
 };
 use worktree::{CreatedEntry, Worktree};
+use zed_i18n::t;
 
 enum Operation {
     Trash(ProjectPath),
@@ -429,14 +431,15 @@ enum UndoMessage {
 }
 
 impl UndoMessage {
-    fn error_title(&self) -> &'static str {
+    fn error_title(&self) -> String {
         match self {
             UndoMessage::Changed(_) => {
-                "this is a bug in the manage_undo_and_redo task please report"
+                t!("project_panel.undo.bug_report")
             }
-            UndoMessage::Undo => "Undo Failed",
-            UndoMessage::Redo => "Redo Failed",
+            UndoMessage::Undo => t!("project_panel.undo.undo_failed"),
+            UndoMessage::Redo => t!("project_panel.undo.redo_failed"),
         }
+        .to_string()
     }
 }
 
@@ -995,8 +998,11 @@ impl Inner {
                 window.prompt(
                     PromptLevel::Info,
                     &prompt.message,
-                    prompt.detail,
-                    &[prompt.confirmation_label, "Cancel"],
+                    prompt.detail.as_deref(),
+                    &[
+                        PromptButton::new(prompt.confirmation_label),
+                        PromptButton::cancel(t!("project_panel.prompt.cancel")),
+                    ],
                     cx,
                 )
             })?

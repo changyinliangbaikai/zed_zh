@@ -5,6 +5,7 @@ mod granted_write_path;
 mod keymap_file;
 mod settings_file;
 mod settings_store;
+mod ui_language_setting;
 mod vscode_import;
 
 pub use settings_macros::RegisterSetting;
@@ -42,6 +43,7 @@ pub use keymap_file::{
     KeybindUpdateTarget, KeymapFile, KeymapFileLoadResult,
 };
 pub use settings_file::*;
+pub use ui_language_setting::UiLanguage;
 pub use settings_json::*;
 pub use settings_store::{
     DefaultSemanticTokenRules, InvalidSettingsError, LSP_SETTINGS_SCHEMA_URL_PREFIX,

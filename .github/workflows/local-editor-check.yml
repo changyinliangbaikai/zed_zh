@@ -23,6 +23,10 @@ jobs:
       CXX: clang++
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - name: Check the English and Simplified Chinese catalogs
+        run: python3 script/check-locales.py
+      - name: Test locale lookup and language switching
+        run: cargo test --locked -p zed_i18n --lib
       - name: Install Linux build dependencies
         run: |
           printf '%s\n' 'Acquire::Retries "3";' |

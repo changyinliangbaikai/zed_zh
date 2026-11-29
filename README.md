@@ -12,6 +12,15 @@ This fork runs the desktop editor without built-in AI or Zed accounts. File edit
 language servers, extensions, Git, the terminal, and SSH remote projects are available.
 Use a build from this repository to try this edition.
 
+### 界面语言
+
+此分支默认使用简体中文。可以在设置的「常规」页通过「界面语言」切换到 English，
+也可在用户设置文件中将 `ui_language` 设为 `"en"`。菜单会随设置更新，
+已打开的部分面板可能需要重新打开。设置键名和快捷键命令标识沿用上游格式。
+
+本地化实现和译文基于 [ReachForStar/zed-ZH_CN](https://github.com/ReachForStar/zed-ZH_CN)。
+两种语言的词条位于 `crates/zed_i18n/locales`。
+
 ---
 
 ### Installation

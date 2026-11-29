@@ -5,6 +5,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+use zed_i18n::t;
 
 use sysinfo::{Pid, ProcessRefreshKind, RefreshKind, System};
 
@@ -251,12 +252,12 @@ impl LanguageServerState {
                                         .size(IconSize::XSmall),
                                 )
                                 .child(
-                                    Label::new("Project is in Restricted Mode")
+                                    Label::new(t!("language_tools.lsp_button.restricted_mode"))
                                         .size(LabelSize::Small),
                                 ),
                         )
                         .child(
-                            Label::new("Language Servers can't run until you trust this project.")
+                            Label::new(t!("language_tools.lsp_button.trust_required"))
                                 .size(LabelSize::Small)
                                 .color(Color::Muted),
                         )
@@ -417,26 +418,29 @@ impl LanguageServerState {
                             let workspace_for_message = workspace.clone();
                             let message_for_handler = message.clone();
                             let server_name_for_message = submenu_server_name.clone();
-                            submenu = submenu.entry("View Message", None, move |window, cx| {
-                                let Some(create_buffer) = workspace_for_message
-                                    .update(cx, |workspace, cx| {
-                                        workspace.project().update(cx, |project, cx| {
-                                            project.create_buffer(None, false, cx)
+                            submenu = submenu.entry(
+                                t!("language_tools.lsp_button.view_message"),
+                                None,
+                                move |window, cx| {
+                                    let Some(create_buffer) = workspace_for_message
+                                        .update(cx, |workspace, cx| {
+                                            workspace.project().update(cx, |project, cx| {
+                                                project.create_buffer(None, false, cx)
+                                            })
                                         })
-                                    })
-                                    .ok()
-                                else {
-                                    return;
-                                };
+                                        .ok()
+                                    else {
+                                        return;
+                                    };
 
-                                let window_handle = window.window_handle();
-                                let workspace = workspace_for_message.clone();
-                                let message = message_for_handler.clone();
-                                let server_name = server_name_for_message.clone();
-                                cx.spawn(async move |cx| {
-                                    let buffer = create_buffer.await?;
-                                    buffer.update(cx, |buffer, cx| {
-                                        buffer.edit(
+                                    let window_handle = window.window_handle();
+                                    let workspace = workspace_for_message.clone();
+                                    let message = message_for_handler.clone();
+                                    let server_name = server_name_for_message.clone();
+                                    cx.spawn(async move |cx| {
+                                        let buffer = create_buffer.await?;
+                                        buffer.update(cx, |buffer, cx| {
+                                            buffer.edit(
                                             [(
                                                 0..0,
                                                 format!(
@@ -1465,11 +1469,16 @@ impl Render for LspButton {
                         .when_some(indicator, IconButton::indicator)
                         .icon_size(IconSize::Small)
                         .tab_index(0isize)
-                        .aria_label("Language Servers")
+                        .aria_label(t!("language_tools.lsp_button.language_servers_aria"))
                         .when(is_restricted, |s| s.icon_color(Color::Warning))
                         .indicator_border_color(Some(cx.theme().colors().status_bar_background)),
                     move |_window, cx| {
-                        Tooltip::with_meta("Language Servers", Some(&ToggleMenu), description, cx)
+                        Tooltip::with_meta(
+                            t!("language_tools.lsp_button.language_servers_aria"),
+                            Some(&ToggleMenu),
+                            description,
+                            cx,
+                        )
                     },
                 ),
         )
