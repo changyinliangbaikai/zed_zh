@@ -1,0 +1,117 @@
+name: Publish Zed Zh for macOS
+
+on:
+  push:
+    branches:
+      - 'release/zed-zh-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DMG_NAME: Zed-ZH-macOS-arm64.dmg
+
+jobs:
+  build:
+    if: github.repository == 'changyinliangbaikai/zed_zh'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Check the macOS toolchain and translation catalogs
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          rustc --version
+          cmake --version
+          df -h .
+          test "$(cat crates/zed/RELEASE_CHANNEL)" = dev
+          python3 script/check-locales.py
+      - name: Build the Apple Silicon disk image
+        run: |
+          ./script/bundle-mac -u aarch64-apple-darwin
+          git diff --exit-code -- Cargo.lock
+      - name: Verify the disk image and app bundle
+        run: |
+          image=target/aarch64-apple-darwin/release/Zed-aarch64.dmg
+          hdiutil verify "$image"
+          mount_directory=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_directory" "$image"
+          trap 'hdiutil detach "$mount_directory" && rmdir "$mount_directory"' EXIT
+          app="$mount_directory/Zed Dev.app"
+          codesign --verify --deep --strict "$app"
+          for binary in zed cli git; do
+            test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
+          done
+          test "$(readlink "$mount_directory/Applications")" = /Applications
+          "$app/Contents/MacOS/cli" --zed "$app" --version
+          mkdir -p dist
+          cp "$image" "dist/$DMG_NAME"
+          cd dist
+          shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
+          cat "$DMG_NAME.sha256"
+      - name: Upload the verified disk image
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: zed-zh-macos-arm64
+          path: dist/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-24.04
+    needs: build
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: zed-zh-macos-arm64
+          path: dist/
+      - name: Publish the macOS pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          release_tag=${GITHUB_REF_NAME#release/}
+          if [[ ! "$release_tag" =~ ^zed-zh-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $release_tag" >&2
+            exit 1
+          fi
+          existing_commit=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            "refs/tags/$release_tag" | cut -f1)
+          if [[ -n "$existing_commit" && "$existing_commit" != "$GITHUB_SHA" ]]; then
+            echo "The release tag already identifies a different commit." >&2
+            exit 1
+          fi
+
+          cd dist
+          sha256sum --check "$DMG_NAME.sha256"
+          cat > release-notes.md <<'EOF'
+          Zed 简体中文纯编辑器版，适用于 Apple Silicon Mac。默认界面语言为简体中文，可在「设置 → 通用 → 界面语言」切换到 English。桌面版移除了内置 AI、Zed 账号登录和云协作入口。
+
+          下载 DMG，把 `Zed Dev.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
+
+          本预发布采用临时签名，未经过 Apple 公证。
+          EOF
+          gh release create "$release_tag" "$DMG_NAME" "$DMG_NAME.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Zed 中文版 ${release_tag#zed-zh-v} · macOS Apple Silicon" \
+            --notes-file release-notes.md \
+            --prerelease
