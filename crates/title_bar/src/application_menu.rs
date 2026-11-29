@@ -1,6 +1,6 @@
 use gpui::{Action, Entity, OwnedMenu, OwnedMenuItem, Subscription, actions};
 use project::DisableAiSettings;
-use settings::{Settings, SettingsStore};
+use settings::{Settings, SettingsStore, UiLanguage};
 use workspace::AccessibleMode;
 
 use schemars::JsonSchema;
@@ -57,18 +57,28 @@ impl ApplicationMenu {
 
         let entries = Self::build_entries(menus);
         let mut disable_ai = DisableAiSettings::get_global(cx).disable_ai;
+        let mut ui_language = *UiLanguage::get_global(cx);
         let settings_subscription =
-            cx.observe_global::<SettingsStore>(move |application_menu, cx| {
+            cx.observe_global::<SettingsStore>(move |_, cx| {
                 let new_disable_ai = DisableAiSettings::get_global(cx).disable_ai;
-                if new_disable_ai != disable_ai {
+                let new_language = *UiLanguage::get_global(cx);
+                if new_disable_ai != disable_ai || new_language != ui_language {
                     disable_ai = new_disable_ai;
-                    for entry in &application_menu.entries {
-                        if entry.handle.is_deployed() {
-                            entry.handle.hide(cx);
-                        }
-                    }
-                    let menus = cx.get_menus().unwrap_or_default();
-                    application_menu.entries = Self::build_entries(menus);
+                    ui_language = new_language;
+                    let menu = cx.weak_entity();
+                    // Read the menus after the app's settings observers publish them.
+                    cx.defer(move |cx| {
+                        menu.update(cx, |menu, cx| {
+                            for entry in &menu.entries {
+                                if entry.handle.is_deployed() {
+                                    entry.handle.hide(cx);
+                                }
+                            }
+                            menu.entries = Self::build_entries(cx.get_menus().unwrap_or_default());
+                            cx.notify();
+                        })
+                        .ok();
+                    });
                 }
                 cx.notify();
             });
@@ -257,7 +267,18 @@ impl ApplicationMenu {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) {
-        self.pending_menu_open = Some(action.0.clone());
+        let name = match action.0.as_str() {
+            "File" => t!("app_menus.file_title"),
+            "Edit" => t!("app_menus.edit_title"),
+            "Selection" => t!("app_menus.selection_title"),
+            "View" => t!("app_menus.view_title"),
+            "Go" => t!("app_menus.go_title"),
+            "Run" => t!("app_menus.run_title"),
+            "Window" => t!("app_menus.window_title"),
+            "Help" => t!("app_menus.help_title"),
+            name => std::borrow::Cow::Borrowed(name),
+        };
+        self.pending_menu_open = Some(name.into_owned());
     }
 
     #[cfg(not(target_os = "macos"))]

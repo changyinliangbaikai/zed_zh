@@ -296,7 +296,8 @@ impl MacPlatform {
                 menu_item.setSubmenu(Some(&menu));
                 application_menu.addItem(&menu_item);
 
-                if menu_config.name == "Window" {
+                // Keep the native open-window list attached to both supported menu labels.
+                if matches!(menu_config.name.as_ref(), "Window" | "窗口") {
                     let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
                     let _: () = msg_send![app, setWindowsMenu: &*menu];
                 }

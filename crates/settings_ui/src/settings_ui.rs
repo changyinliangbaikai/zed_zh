@@ -1851,7 +1851,12 @@ impl SettingsWindow {
             let new_language = *settings::UiLanguage::get_global(cx);
             if new_language != ui_language {
                 ui_language = new_language;
-                cx.defer_in(window, |this, window, cx| this.rebuild_pages(window, cx));
+                cx.defer_in(window, |this, window, cx| {
+                    this.search_bar.update(cx, |editor, cx| {
+                        editor.set_placeholder_text(&t!("settings_ui.search.placeholder"), window, cx);
+                    });
+                    this.rebuild_pages(window, cx);
+                });
             }
 
             // Whenever settings are changed, it's possible that the changed
