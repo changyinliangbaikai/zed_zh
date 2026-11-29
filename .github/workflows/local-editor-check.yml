@@ -24,7 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
       - name: Install Linux build dependencies
-        run: ./script/linux
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' |
+            sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
+          ./script/linux
       - name: Check the desktop and SSH server targets
         run: cargo check --locked -p zed -p remote_server
       - name: Check settings and account behavior
