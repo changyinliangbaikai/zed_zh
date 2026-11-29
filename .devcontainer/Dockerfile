@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/devcontainers/base:ubuntu24.04
+FROM mcr.microsoft.com/devcontainers/cpp:ubuntu24.04
 
 USER vscode
 ENV PATH="/home/vscode/.cargo/bin:${PATH}"
