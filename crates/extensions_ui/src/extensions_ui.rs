@@ -118,7 +118,11 @@ pub fn init(cx: &mut App) {
         workspace
             .register_action(
                 move |workspace, action: &zed_actions::Extensions, window, cx| {
-                    let provides_filter = action.category_filter.map(|category| match category {
+                    let category_filter = action.category_filter.filter(|category| {
+                        !settings::is_local_editor(cx)
+                            || !matches!(category, ExtensionCategoryFilter::ContextServers)
+                    });
+                    let provides_filter = category_filter.map(|category| match category {
                         ExtensionCategoryFilter::Themes => ExtensionProvides::Themes,
                         ExtensionCategoryFilter::IconThemes => ExtensionProvides::IconThemes,
                         ExtensionCategoryFilter::Languages => ExtensionProvides::Languages,
@@ -1106,9 +1110,12 @@ impl ExtensionsPage {
             .collect::<Vec<_>>();
 
         for (feature, keywords) in keywords_by_feature() {
-            if keywords
-                .iter()
-                .any(|keyword| search_terms.contains(keyword))
+            let agent_feature = matches!(
+                feature,
+                Feature::AgentClaude | Feature::AgentCodex | Feature::AgentGemini
+            );
+            if !(agent_feature && settings::is_local_editor(cx))
+                && keywords.iter().any(|keyword| search_terms.contains(keyword))
             {
                 self.upsells.insert(*feature);
             } else {
@@ -1576,6 +1583,7 @@ impl Render for ExtensionsPage {
                                 | ExtensionProvides::Grammars // grammars do not add anything of value to users currently
                                 | ExtensionProvides::IndexedDocsProviders
                                 | ExtensionProvides::SlashCommands => false,
+                                ExtensionProvides::ContextServers => !settings::is_local_editor(cx),
                                 _ => true,
                             })
                             .map(|provides| {

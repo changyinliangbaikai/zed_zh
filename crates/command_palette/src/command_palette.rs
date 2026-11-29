@@ -123,7 +123,9 @@ impl CommandPalette {
             .available_actions(cx)
             .into_iter()
             .filter_map(|action| {
-                if filter.is_some_and(|filter| filter.is_hidden(&*action)) {
+                if settings::is_action_disabled_in_local_editor(action.name(), cx)
+                    || filter.is_some_and(|filter| filter.is_hidden(&*action))
+                {
                     return None;
                 }
 

@@ -63,7 +63,7 @@ macro_rules! concat_sections {
 }
 
 pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
-    vec![
+    let mut pages = vec![
         general_page(cx),
         appearance_page(),
         keymap_page(),
@@ -75,11 +75,39 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
         debugger_page(),
         terminal_page(),
         version_control_page(),
-        collaboration_page(),
-        ai_page(cx),
-        network_page(),
-        developer_page(cx),
-    ]
+    ];
+    let local_editor = settings::is_local_editor(cx);
+    if !local_editor {
+        pages.extend([collaboration_page(), ai_page(cx)]);
+    }
+    pages.extend([network_page(), developer_page(cx)]);
+    if local_editor {
+        for page in &mut pages {
+            let mut items = std::mem::take(&mut page.items).into_vec();
+            items.retain(|item| match item {
+                SettingsPageItem::SectionHeader(
+                    "Agent Panel" | "Agent Panel Font" | "Collaboration Panel",
+                ) => false,
+                SettingsPageItem::SettingItem(setting) => {
+                    !setting.field.json_path().is_some_and(|path| {
+                        path.starts_with("agent.")
+                            || path.starts_with("agent_")
+                            || path.starts_with("collaboration_panel.")
+                            || matches!(
+                                path,
+                                "toolbar.agent_review"
+                                    | "title_bar.show_sign_in"
+                                    | "title_bar.show_user_menu"
+                                    | "title_bar.show_user_picture"
+                            )
+                    })
+                }
+                _ => true,
+            });
+            page.items = items.into_boxed_slice();
+        }
+    }
+    pages
 }
 
 fn developer_page(cx: &App) -> SettingsPage {

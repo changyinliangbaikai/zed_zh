@@ -455,15 +455,17 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| {
         open_settings_editor(None, None, None, cx);
     });
-    cx.on_action(|_: &zed_actions::assistant::OpenSkillCreator, cx| {
-        open_skill_creator(pages::SkillCreatorOpenMode::Form, None, cx);
-    });
-    cx.on_action(|_: &zed_actions::assistant::CreateSkillFromUrl, cx| {
-        let initial_url = pages::skill_url_from_clipboard(cx);
-        open_skill_creator(pages::SkillCreatorOpenMode::Url { initial_url }, None, cx);
-    });
+    if !settings::is_local_editor(cx) {
+        cx.on_action(|_: &zed_actions::assistant::OpenSkillCreator, cx| {
+            open_skill_creator(pages::SkillCreatorOpenMode::Form, None, cx);
+        });
+        cx.on_action(|_: &zed_actions::assistant::CreateSkillFromUrl, cx| {
+            let initial_url = pages::skill_url_from_clipboard(cx);
+            open_skill_creator(pages::SkillCreatorOpenMode::Url { initial_url }, None, cx);
+        });
+    }
 
-    cx.observe_new(|workspace: &mut workspace::Workspace, _, _| {
+    cx.observe_new(|workspace: &mut workspace::Workspace, _, cx| {
         workspace
             .register_action(|_, action: &OpenSettingsAt, window, cx| {
                 let window_handle = window.window_handle().downcast::<MultiWorkspace>();
@@ -500,24 +502,28 @@ pub fn init(cx: &mut App) {
                             .then_some(tree.read(cx).id())
                     });
                 open_settings_editor(None, target_worktree_id, window_handle, cx);
-            })
-            .register_action(
-                |_, _: &zed_actions::assistant::OpenSkillCreator, window, cx| {
-                    let window_handle = window.window_handle().downcast::<MultiWorkspace>();
-                    open_skill_creator(pages::SkillCreatorOpenMode::Form, window_handle, cx);
-                },
-            )
-            .register_action(
-                |_, _: &zed_actions::assistant::CreateSkillFromUrl, window, cx| {
-                    let window_handle = window.window_handle().downcast::<MultiWorkspace>();
-                    let initial_url = pages::skill_url_from_clipboard(cx);
-                    open_skill_creator(
-                        pages::SkillCreatorOpenMode::Url { initial_url },
-                        window_handle,
-                        cx,
-                    );
-                },
-            );
+            });
+
+        if !settings::is_local_editor(cx) {
+            workspace
+                .register_action(
+                    |_, _: &zed_actions::assistant::OpenSkillCreator, window, cx| {
+                        let window_handle = window.window_handle().downcast::<MultiWorkspace>();
+                        open_skill_creator(pages::SkillCreatorOpenMode::Form, window_handle, cx);
+                    },
+                )
+                .register_action(
+                    |_, _: &zed_actions::assistant::CreateSkillFromUrl, window, cx| {
+                        let window_handle = window.window_handle().downcast::<MultiWorkspace>();
+                        let initial_url = pages::skill_url_from_clipboard(cx);
+                        open_skill_creator(
+                            pages::SkillCreatorOpenMode::Url { initial_url },
+                            window_handle,
+                            cx,
+                        );
+                    },
+                );
+        }
     })
     .detach();
 }
@@ -842,6 +848,9 @@ pub fn open_skill_creator(
     workspace_handle: Option<WindowHandle<MultiWorkspace>>,
     cx: &mut App,
 ) {
+    if settings::is_local_editor(cx) {
+        return;
+    }
     open_settings_editor_with(workspace_handle, cx, |settings_window, window, cx| {
         settings_window.navigate_to_skill_creator(open_mode, window, cx);
     });
@@ -1877,11 +1886,13 @@ impl SettingsWindow {
         })
         .detach();
 
-        let language_model_registry = language_model::LanguageModelRegistry::global(cx);
-        cx.subscribe(&language_model_registry, |_, _, _event, cx| {
-            cx.notify();
-        })
-        .detach();
+        if !settings::is_local_editor(cx) {
+            let language_model_registry = language_model::LanguageModelRegistry::global(cx);
+            cx.subscribe(&language_model_registry, |_, _, _event, cx| {
+                cx.notify();
+            })
+            .detach();
+        }
 
         cx.on_window_closed(|cx, _window_id| {
             if let Some(existing_window) = cx

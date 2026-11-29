@@ -173,9 +173,13 @@ impl OpenRequest {
                     extension_id: extension_id.to_string(),
                 });
             } else if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX) {
-                this.parse_skill_install_url(&url)?
+                if !settings::is_local_editor(cx) {
+                    this.parse_skill_install_url(&url)?;
+                }
             } else if let Some(agent_path) = url.strip_prefix("zed://agent") {
-                this.parse_agent_url(agent_path)
+                if !settings::is_local_editor(cx) {
+                    this.parse_agent_url(agent_path);
+                }
             } else if url == "zed://" || url == "zed://open" || url == "zed://open/" {
                 this.kind = Some(OpenRequestKind::FocusApp);
             } else if let Some(schema_path) = url.strip_prefix("zed://schemas/") {
@@ -195,6 +199,9 @@ impl OpenRequest {
             } else if url.starts_with("ssh://") {
                 this.parse_ssh_file_path(&url, cx)?
             } else if let Some(zed_link) = parse_zed_link(&url, cx) {
+                if settings::is_local_editor(cx) {
+                    continue;
+                }
                 match zed_link {
                     ZedLink::Channel { channel_id } => {
                         this.join_channel = Some(channel_id);
@@ -1656,6 +1663,32 @@ mod tests {
             }
             _ => panic!("Expected InstallSkill kind"),
         }
+    }
+
+    #[gpui::test]
+    fn test_local_editor_ignores_ai_and_collaboration_links(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            settings::init_local_editor(cx);
+            let request = OpenRequest::parse(
+                RawOpenRequest {
+                    urls: vec![
+                        "zed://agent?prompt=hello".into(),
+                        "zed://skill?data=ignored".into(),
+                        "zed://channel/project-123".into(),
+                        "zed://channel/project-123/notes".into(),
+                        "file:///tmp/example.rs".into(),
+                    ],
+                    ..Default::default()
+                },
+                cx,
+            )
+            .unwrap();
+
+            assert!(request.kind.is_none());
+            assert_eq!(request.open_paths.len(), 1);
+            assert!(request.join_channel.is_none());
+            assert!(request.open_channel_notes.is_empty());
+        });
     }
 
     #[gpui::test]

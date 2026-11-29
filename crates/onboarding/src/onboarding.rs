@@ -217,41 +217,43 @@ impl Onboarding {
     fn new(workspace: &Workspace, cx: &mut App) -> Entity<Self> {
         let font_family_cache = theme::FontFamilyCache::global(cx);
 
-        let installed_agents = cx
-            .global::<SettingsStore>()
-            .get::<AllAgentServersSettings>(None)
-            .clone();
-        let client = Client::global(cx);
-        let status = *client.status().borrow();
-        let plan = workspace.user_store().read(cx).plan();
-        let zed_agent_state = if status.is_signed_out()
-            || matches!(
-                status,
-                client::Status::AuthenticationError | client::Status::ConnectionError
-            ) {
-            "signed_out"
-        } else if status.is_signing_in() {
-            "signing_in"
-        } else {
-            match plan {
-                Some(Plan::ZedPro) => "pro",
-                Some(Plan::ZedProTrial) => "trial",
-                Some(Plan::ZedBusiness) => "business",
-                Some(Plan::ZedVip) => "vip",
-                Some(Plan::ZedStudent) => "student",
-                Some(Plan::ZedFree) | None => "free",
-            }
-        };
-        let agents_installed = basics_page::FEATURED_AGENT_IDS
-            .iter()
-            .filter(|id| installed_agents.contains_key(**id))
-            .copied()
-            .collect::<Vec<_>>();
-        telemetry::event!(
-            "Welcome Agent Setup Viewed",
-            zed_agent = zed_agent_state,
-            agents_installed = agents_installed,
-        );
+        if !settings::is_local_editor(cx) {
+            let installed_agents = cx
+                .global::<SettingsStore>()
+                .get::<AllAgentServersSettings>(None)
+                .clone();
+            let client = Client::global(cx);
+            let status = *client.status().borrow();
+            let plan = workspace.user_store().read(cx).plan();
+            let zed_agent_state = if status.is_signed_out()
+                || matches!(
+                    status,
+                    client::Status::AuthenticationError | client::Status::ConnectionError
+                ) {
+                "signed_out"
+            } else if status.is_signing_in() {
+                "signing_in"
+            } else {
+                match plan {
+                    Some(Plan::ZedPro) => "pro",
+                    Some(Plan::ZedProTrial) => "trial",
+                    Some(Plan::ZedBusiness) => "business",
+                    Some(Plan::ZedVip) => "vip",
+                    Some(Plan::ZedStudent) => "student",
+                    Some(Plan::ZedFree) | None => "free",
+                }
+            };
+            let agents_installed = basics_page::FEATURED_AGENT_IDS
+                .iter()
+                .filter(|id| installed_agents.contains_key(**id))
+                .copied()
+                .collect::<Vec<_>>();
+            telemetry::event!(
+                "Welcome Agent Setup Viewed",
+                zed_agent = zed_agent_state,
+                agents_installed = agents_installed,
+            );
+        }
 
         cx.new(|cx| {
             cx.spawn(async move |this, cx| {
@@ -325,8 +327,10 @@ impl Render for Onboarding {
             .size_full()
             .bg(cx.theme().colors().editor_background)
             .on_action(Self::on_finish)
-            .on_action(cx.listener(Self::handle_sign_in))
-            .on_action(Self::handle_open_account)
+            .when(!settings::is_local_editor(cx), |this| {
+                this.on_action(cx.listener(Self::handle_sign_in))
+                    .on_action(Self::handle_open_account)
+            })
             .on_action(cx.listener(|_, _: &menu::SelectNext, window, cx| {
                 window.focus_next(cx);
                 cx.notify();

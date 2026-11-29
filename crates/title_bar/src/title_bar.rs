@@ -110,9 +110,11 @@ pub fn init(cx: &mut App) {
             set_window_layout(WindowLayout::Editor(None), cx);
         });
 
-        workspace.register_action(|_workspace, _: &UseAgenticLayout, _window, cx| {
-            set_window_layout(WindowLayout::Agent(None), cx);
-        });
+        if !settings::is_local_editor(cx) {
+            workspace.register_action(|_workspace, _: &UseAgenticLayout, _window, cx| {
+                set_window_layout(WindowLayout::Agent(None), cx);
+            });
+        }
 
         workspace.register_action(|workspace, _: &SimulateUpdateAvailable, _window, cx| {
             if let Some(titlebar) = workspace
@@ -370,7 +372,10 @@ impl Render for TitleBar {
                 .into_any_element(),
         );
 
-        children.push(self.render_collaborator_list(window, cx).into_any_element());
+        let local_editor = settings::is_local_editor(cx);
+        if !local_editor {
+            children.push(self.render_collaborator_list(window, cx).into_any_element());
+        }
 
         if title_bar_settings.show_onboarding_banner {
             if let Some(banner) = &self.banner {
@@ -378,55 +383,64 @@ impl Render for TitleBar {
             }
         }
 
-        let status = self.client.status();
-        let status = &*status.borrow();
-        let user = self.user_store.read(cx).current_user();
-        let is_signing_in = user.is_none()
-            && matches!(
-                status,
-                client::Status::Authenticating
-                    | client::Status::Authenticated
-                    | client::Status::Connecting
+        if local_editor {
+            children.push(
+                h_flex()
+                    .pr_1()
+                    .child(self.update_version.clone())
+                    .into_any_element(),
             );
-        let is_signed_out_or_auth_error = user.is_none()
-            && matches!(
-                status,
-                client::Status::SignedOut | client::Status::AuthenticationError
-            );
+        } else {
+            let status = self.client.status();
+            let status = &*status.borrow();
+            let user = self.user_store.read(cx).current_user();
+            let is_signing_in = user.is_none()
+                && matches!(
+                    status,
+                    client::Status::Authenticating
+                        | client::Status::Authenticated
+                        | client::Status::Connecting
+                );
+            let is_signed_out_or_auth_error = user.is_none()
+                && matches!(
+                    status,
+                    client::Status::SignedOut | client::Status::AuthenticationError
+                );
 
-        children.push(
-            h_flex()
-                .pr_1()
-                .gap_1()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(self.render_call_controls(window, cx))
-                .children(self.render_connection_status(status, cx))
-                .child(self.update_version.clone())
-                .when(
-                    user.is_none()
-                        && is_signed_out_or_auth_error
-                        && TitleBarSettings::get_global(cx).show_sign_in,
-                    |this| this.child(self.render_sign_in_button(cx)),
-                )
-                .when(is_signing_in, |this| {
-                    this.child(
-                        Label::new("Signing in…")
-                            .size(LabelSize::Small)
-                            .color(Color::Muted)
-                            .with_animation(
-                                "signing-in",
-                                Animation::new(Duration::from_secs(2))
-                                    .repeat()
-                                    .with_easing(pulsating_between(0.4, 0.8)),
-                                |label, delta| label.alpha(delta),
-                            ),
+            children.push(
+                h_flex()
+                    .pr_1()
+                    .gap_1()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(self.render_call_controls(window, cx))
+                    .children(self.render_connection_status(status, cx))
+                    .child(self.update_version.clone())
+                    .when(
+                        user.is_none()
+                            && is_signed_out_or_auth_error
+                            && TitleBarSettings::get_global(cx).show_sign_in,
+                        |this| this.child(self.render_sign_in_button(cx)),
                     )
-                })
-                .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
-                    this.child(self.render_user_menu_button(cx))
-                })
-                .into_any_element(),
-        );
+                    .when(is_signing_in, |this| {
+                        this.child(
+                            Label::new("Signing in…")
+                                .size(LabelSize::Small)
+                                .color(Color::Muted)
+                                .with_animation(
+                                    "signing-in",
+                                    Animation::new(Duration::from_secs(2))
+                                        .repeat()
+                                        .with_easing(pulsating_between(0.4, 0.8)),
+                                    |label, delta| label.alpha(delta),
+                                ),
+                        )
+                    })
+                    .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
+                        this.child(self.render_user_menu_button(cx))
+                    })
+                    .into_any_element(),
+            );
+        }
 
         if show_menus {
             self.platform_titlebar.update(cx, |this, _| {
@@ -478,7 +492,6 @@ impl TitleBar {
         let git_store = project.read(cx).git_store().clone();
         let user_store = workspace.app_state().user_store.clone();
         let client = workspace.app_state().client.clone();
-        let active_call = ActiveCall::global(cx);
 
         let platform_style = PlatformStyle::platform();
         let application_menu = match platform_style {
@@ -501,7 +514,9 @@ impl TitleBar {
             }),
         );
 
-        subscriptions.push(cx.observe(&active_call, |this, _, cx| this.active_call_changed(cx)));
+        if let Some(active_call) = ActiveCall::try_global(cx) {
+            subscriptions.push(cx.observe(&active_call, |this, _, cx| this.active_call_changed(cx)));
+        }
         subscriptions.push(
             cx.subscribe(&git_store, move |_, _, event, cx| match event {
                 GitStoreEvent::ActiveRepositoryChanged(_)
@@ -1136,10 +1151,11 @@ impl TitleBar {
     }
 
     fn observe_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let diagnostics = ActiveCall::global(cx)
-            .read(cx)
-            .room()
-            .and_then(|room| room.read(cx).diagnostics().cloned());
+        let diagnostics = ActiveCall::try_global(cx).and_then(|call| {
+            call.read(cx)
+                .room()
+                .and_then(|room| room.read(cx).diagnostics().cloned())
+        });
 
         if let Some(diagnostics) = diagnostics {
             self._diagnostics_subscription = Some(cx.observe(&diagnostics, |_, _, cx| cx.notify()));

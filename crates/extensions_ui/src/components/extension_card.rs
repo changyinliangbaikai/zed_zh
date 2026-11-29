@@ -595,9 +595,14 @@ impl RenderOnce for ExtensionCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
             details,
-            actions,
+            actions: [primary_action, configure, secondary_action],
             context_menu,
         } = self;
+        let actions = [
+            primary_action,
+            configure.filter(|_| !settings::is_local_editor(cx)),
+            secondary_action,
+        ];
         let ExtensionCardDetails {
             id,
             name,

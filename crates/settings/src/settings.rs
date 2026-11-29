@@ -147,6 +147,41 @@ pub fn init(cx: &mut App) {
     SettingsStore::observe_active_settings_profile_name(cx).detach();
 }
 
+struct LocalEditor;
+
+impl Global for LocalEditor {}
+
+pub fn init_local_editor(cx: &mut App) {
+    cx.set_global(LocalEditor);
+    init(cx);
+}
+
+pub fn is_local_editor(cx: &App) -> bool {
+    cx.has_global::<LocalEditor>()
+}
+
+pub fn is_action_disabled_in_local_editor(action: &str, cx: &App) -> bool {
+    if !is_local_editor(cx) {
+        return false;
+    }
+    let Some((namespace, name)) = action.split_once("::") else {
+        return false;
+    };
+    match namespace {
+        "acp" | "agent" | "agents_sidebar" | "assistant" | "client" | "collab" | "collab_panel"
+        | "channel_modal" | "copilot" | "edit_prediction" | "inline_assistant"
+        | "zed_predict_onboarding" | "zeta" => true,
+        "editor" | "dev" => name.contains("EditPrediction"),
+        "onboarding" => matches!(name, "SignIn" | "OpenAccount"),
+        "workspace" => matches!(
+            name,
+            "FollowNextCollaborator" | "Unfollow" | "ToggleEditPrediction" | "UseAgenticLayout"
+        ),
+        "zed" => matches!(name, "OpenAccountSettings" | "AcpRegistry"),
+        _ => false,
+    }
+}
+
 pub fn default_settings() -> Cow<'static, str> {
     asset_str::<SettingsAssets>("settings/default.json")
 }
