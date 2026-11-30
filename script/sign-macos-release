@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+umask 077
+
+app=$(cd "${1:?pass the bundled app to sign}" && pwd -P)
+image=${2:?pass a destination path for the DMG}
+
+for secret in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_NOTARIZATION_KEY \
+    APPLE_NOTARIZATION_KEY_ID APPLE_NOTARIZATION_ISSUER_ID; do
+    if [[ -z "${!secret:-}" ]]; then
+        echo "Missing GitHub Actions secret: $secret" >&2
+        exit 1
+    fi
+done
+
+temporary_directory=$(mktemp -d "${RUNNER_TEMP:-/tmp}/zed-macos-sign.XXXXXX")
+keychain="$temporary_directory/signing.keychain-db"
+keychain_password=$(openssl rand -hex 32)
+cleanup() {
+    if [[ -e "$keychain" ]]; then
+        security delete-keychain "$keychain"
+    fi
+    rm -rf "$temporary_directory"
+}
+trap cleanup EXIT
+
+printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$temporary_directory/certificate.p12"
+printf '%s\n' "$APPLE_NOTARIZATION_KEY" > "$temporary_directory/notary.p8"
+security create-keychain -p "$keychain_password" "$keychain"
+security unlock-keychain -p "$keychain_password" "$keychain"
+security import "$temporary_directory/certificate.p12" -k "$keychain" \
+    -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+identity=$(security find-identity -v -p codesigning "$keychain" |
+    awk '/"Developer ID Application:/ { print $2 }')
+if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+    echo 'Expected one valid Developer ID Application identity with its private key.' >&2
+    exit 1
+fi
+
+sign=(codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity")
+"${sign[@]}" "$app/Contents/MacOS/cli"
+"${sign[@]}" "$app/Contents/MacOS/git"
+"${sign[@]}" --entitlements crates/zed/resources/zed.entitlements "$app"
+codesign --verify --deep --strict "$app"
+
+mkdir "$temporary_directory/image"
+ditto "$app" "$temporary_directory/image/$(basename "$app")"
+ln -s /Applications "$temporary_directory/image/Applications"
+hdiutil create -volname 'Zed 中文版' -srcfolder "$temporary_directory/image" -format UDZO "$image"
+codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$image"
+
+notary_credentials=(--key "$temporary_directory/notary.p8" \
+    --key-id "$APPLE_NOTARIZATION_KEY_ID" --issuer "$APPLE_NOTARIZATION_ISSUER_ID")
+response="$temporary_directory/notarization.json"
+status=0
+xcrun notarytool submit "$image" "${notary_credentials[@]}" \
+    --wait --output-format json > "$response" || status=$?
+cat "$response"
+if [[ "$status" -ne 0 ]] || [[ "$(plutil -extract status raw -o - "$response")" != Accepted ]]; then
+    if submission_id=$(plutil -extract id raw -o - "$response" 2>/dev/null); then
+        xcrun notarytool log "$submission_id" "${notary_credentials[@]}"
+    fi
+    exit 1
+fi
+
+xcrun stapler staple "$image"
+xcrun stapler validate "$image"
+spctl --assess --type open --context context:primary-signature --verbose=2 "$image"

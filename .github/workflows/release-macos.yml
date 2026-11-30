@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  APP_NAME: Zed 中文版.app
   DMG_NAME: Zed-ZH-macOS-arm64.dmg
 
 jobs:
@@ -45,26 +46,76 @@ jobs:
         run: |
           ./script/bundle-mac -u aarch64-apple-darwin
           git diff --exit-code -- Cargo.lock
-      - name: Verify the disk image and app bundle
+      - name: Verify the app bundle and open the editor
         run: |
-          image=target/aarch64-apple-darwin/release/Zed-aarch64.dmg
-          hdiutil verify "$image"
-          mount_directory=$(mktemp -d)
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount_directory" "$image"
-          trap 'hdiutil detach "$mount_directory" && rmdir "$mount_directory"' EXIT
-          app="$mount_directory/Zed Dev.app"
+          app="target/aarch64-apple-darwin/release/dmg/$APP_NAME"
           codesign --verify --deep --strict "$app"
           for binary in zed cli git; do
             test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
           done
-          test "$(readlink "$mount_directory/Applications")" = /Applications
           "$app/Contents/MacOS/cli" --zed "$app" --version
-          mkdir -p dist
-          cp "$image" "dist/$DMG_NAME"
+          bash script/check-macos-editor "$app"
+      - name: Archive the verified application
+        run: |
+          mkdir candidate
+          ditto -c -k --sequesterRsrc --keepParent \
+            "target/aarch64-apple-darwin/release/dmg/$APP_NAME" candidate/zed-macos-app.zip
+          cd candidate
+          shasum -a 256 zed-macos-app.zip > zed-macos-app.zip.sha256
+      - name: Save the verified bundle for signing
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: zed-zh-macos-app
+          path: candidate/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: zed-zh-macos-app
+          path: candidate/
+      - name: Extract the verified app
+        run: |
+          cd candidate
+          shasum -a 256 --check zed-macos-app.zip.sha256
+          ditto -x -k zed-macos-app.zip .
+          codesign --verify --deep --strict "$APP_NAME"
+      - name: Sign and notarize the disk image
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARIZATION_KEY: ${{ secrets.APPLE_NOTARIZATION_KEY }}
+          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
+          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
+        run: |
+          mkdir dist
+          bash script/sign-macos-release "candidate/$APP_NAME" "dist/$DMG_NAME"
+      - name: Verify the signed download and open the editor
+        run: |
+          hdiutil verify "dist/$DMG_NAME"
+          mount_directory=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_directory" "dist/$DMG_NAME"
+          trap 'hdiutil detach "$mount_directory" && rmdir "$mount_directory"' EXIT
+          test "$(readlink "$mount_directory/Applications")" = /Applications
+          app="$mount_directory/$APP_NAME"
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          mkdir installed
+          ditto "$app" "installed/$APP_NAME"
+          bash script/check-macos-editor "installed/$APP_NAME"
           cd dist
           shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
           cat "$DMG_NAME.sha256"
-      - name: Upload the verified disk image
+      - name: Upload the signed disk image
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: zed-zh-macos-arm64
@@ -75,7 +126,7 @@ jobs:
 
   publish:
     runs-on: ubuntu-24.04
-    needs: build
+    needs: sign
     timeout-minutes: 15
     permissions:
       contents: write
@@ -89,8 +140,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           release_tag=${GITHUB_REF_NAME#release/}
-          if [[ ! "$release_tag" =~ ^zed-zh-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$release_tag" =~ ^zed-zh-v[0-9]+\.[0-9]+\.[0-9]+(-r[0-9]+)?$ ]]; then
             echo "Invalid release tag: $release_tag" >&2
             exit 1
           fi
@@ -106,9 +158,9 @@ jobs:
           cat > release-notes.md <<'EOF'
           Zed 简体中文纯编辑器版，适用于 Apple Silicon Mac。默认界面语言为简体中文，可在「设置 → 通用 → 界面语言」切换到 English。桌面版移除了内置 AI、Zed 账号登录和云协作入口。
 
-          下载 DMG，把 `Zed Dev.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
+          下载 DMG，把 `Zed 中文版.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
 
-          本预发布采用临时签名，未经过 Apple 公证。
+          修复了纯编辑器启动时的秒退，使用彩色应用图标。安装包采用 Developer ID 签名并通过 Apple 公证。
           EOF
           gh release create "$release_tag" "$DMG_NAME" "$DMG_NAME.sha256" \
             --target "$GITHUB_SHA" \

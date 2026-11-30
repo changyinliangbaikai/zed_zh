@@ -1400,7 +1400,7 @@ pub struct GitPanel {
     git_access: Option<GitAccess>,
     commit_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_actions_menu_handle: PopoverMenuHandle<ContextMenu>,
-    commit_message_model_selector: Entity<LanguageModelSelector>,
+    commit_message_model_selector: Option<Entity<LanguageModelSelector>>,
     remote_action_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_mode: ChangesMode,
     changes_mode_menu_handle: PopoverMenuHandle<ContextMenu>,
@@ -1664,20 +1664,6 @@ impl GitPanel {
                 }
             });
 
-            let registry = LanguageModelRegistry::global(cx);
-            cx.subscribe(&registry, |_, _, event, cx| match event {
-                LanguageModelEvent::CommitMessageModelChanged
-                | LanguageModelEvent::DefaultModelChanged
-                | LanguageModelEvent::ProviderStateChanged(_)
-                | LanguageModelEvent::AddedProvider(_)
-                | LanguageModelEvent::RemovedProvider(_)
-                | LanguageModelEvent::ProvidersChanged => {
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
-
             cx.subscribe_in(
                 &git_store,
                 window,
@@ -1718,39 +1704,52 @@ impl GitPanel {
             )
             .detach();
 
-            let picker = cx.new(|cx| {
-                language_model_picker(
-                    |cx| LanguageModelRegistry::read_global(cx).commit_message_model(cx),
-                    {
-                        let fs = fs.clone();
+            let commit_message_model_selector = (!settings::is_local_editor(cx)).then(|| {
+                let registry = LanguageModelRegistry::global(cx);
+                cx.subscribe(&registry, |_, _, event, cx| match event {
+                    LanguageModelEvent::CommitMessageModelChanged
+                    | LanguageModelEvent::DefaultModelChanged
+                    | LanguageModelEvent::ProviderStateChanged(_)
+                    | LanguageModelEvent::AddedProvider(_)
+                    | LanguageModelEvent::RemovedProvider(_)
+                    | LanguageModelEvent::ProvidersChanged => cx.notify(),
+                    _ => {}
+                })
+                .detach();
 
-                        move |model, cx| {
-                            let provider = model.provider_id().0.to_string();
-                            let model_id = model.id().0.to_string();
+                let picker = cx.new(|cx| {
+                    language_model_picker(
+                        |cx| LanguageModelRegistry::read_global(cx).commit_message_model(cx),
+                        {
+                            let fs = fs.clone();
 
-                            update_settings_file(fs.clone(), cx, move |settings, _cx| {
-                                settings
-                                    .agent
-                                    .get_or_insert_default()
-                                    .set_commit_message_model(provider, model_id);
-                            });
-                        }
-                    },
-                    {
-                        let fs = fs.clone();
+                            move |model, cx| {
+                                let provider = model.provider_id().0.to_string();
+                                let model_id = model.id().0.to_string();
 
-                        move |model, should_be_favorite, cx| {
-                            toggle_in_settings(model, should_be_favorite, fs.clone(), cx)
-                        }
-                    },
-                    true,
-                    focus_handle.clone(),
-                    window,
-                    cx,
-                )
+                                update_settings_file(fs.clone(), cx, move |settings, _cx| {
+                                    settings
+                                        .agent
+                                        .get_or_insert_default()
+                                        .set_commit_message_model(provider, model_id);
+                                });
+                            }
+                        },
+                        {
+                            let fs = fs.clone();
+
+                            move |model, should_be_favorite, cx| {
+                                toggle_in_settings(model, should_be_favorite, fs.clone(), cx)
+                            }
+                        },
+                        true,
+                        focus_handle.clone(),
+                        window,
+                        cx,
+                    )
+                });
+                cx.new(|_| LanguageModelSelector::new(picker).cycle_favorite_models_enabled(false))
             });
-            let model_selector =
-                cx.new(|_| LanguageModelSelector::new(picker).cycle_favorite_models_enabled(false));
 
             let mut this = Self {
                 active_repository,
@@ -1817,7 +1816,7 @@ impl GitPanel {
                 git_access: None,
                 commit_menu_handle: PopoverMenuHandle::default(),
                 changes_actions_menu_handle: PopoverMenuHandle::default(),
-                commit_message_model_selector: model_selector,
+                commit_message_model_selector,
                 remote_action_menu_handle: PopoverMenuHandle::default(),
                 changes_mode: ChangesMode::Uncommitted,
                 changes_mode_menu_handle: PopoverMenuHandle::default(),
@@ -4841,7 +4840,10 @@ impl GitPanel {
 
     /// Generates a commit message using an LLM.
     pub fn generate_commit_message(&mut self, cx: &mut Context<Self>) {
-        if !self.can_commit() || !AgentSettings::get_global(cx).enabled(cx) {
+        if self.commit_message_model_selector.is_none()
+            || !self.can_commit()
+            || !AgentSettings::get_global(cx).enabled(cx)
+        {
             return;
         }
 
@@ -6980,6 +6982,7 @@ impl GitPanel {
         model_selector_enabled: bool,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let model_selector = self.commit_message_model_selector.as_ref()?;
         if !agent_settings::AgentSettings::get_global(cx).enabled(cx) {
             return None;
         }
@@ -7059,7 +7062,7 @@ impl GitPanel {
                 .gap_0p5()
                 .child(button)
                 .child(Divider::vertical())
-                .child(self.commit_message_model_selector.clone())
+                .child(model_selector.clone())
                 .into_any_element(),
         )
     }

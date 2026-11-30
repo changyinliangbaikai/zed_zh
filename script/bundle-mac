@@ -77,6 +77,13 @@ popd
 
 export ZED_BUNDLE=true
 export CARGO_BUNDLE_SKIP_BUILD=true
+bundle_metadata="$channel"
+bundle_volume=Zed
+if [[ "$fork_bundle" = true ]]; then
+    export ZED_FORK_BUNDLE=true
+    bundle_metadata=fork
+    bundle_volume="Zed 中文版"
+fi
 
 cargo_bundle_version=$(cargo -q bundle --help 2>&1 | head -n 1 || echo "")
 if [ "$cargo_bundle_version" != "cargo-bundle v0.6.1-zed" ]; then
@@ -124,7 +131,7 @@ pushd crates/zed
 cp Cargo.toml Cargo.toml.backup
 sed \
     -i.backup \
-    "s/package.metadata.bundle-${channel}/package.metadata.bundle/" \
+    "s/package.metadata.bundle-${bundle_metadata}/package.metadata.bundle/" \
     Cargo.toml
 
 app_path=$(cargo bundle ${build_flag} --target $target_triple --select-workspace-root | xargs)
@@ -247,13 +254,12 @@ function sign_app_binaries() {
         /usr/bin/codesign --deep --force --timestamp --options runtime --sign "$IDENTITY" "${app_path}/Contents/MacOS/git" -v
         /usr/bin/codesign --deep --force --timestamp --options runtime --entitlements crates/zed/resources/zed.entitlements --sign "$IDENTITY" "${app_path}/Contents/MacOS/zed" -v
         /usr/bin/codesign --force --timestamp --options runtime --entitlements crates/zed/resources/zed.entitlements --sign "$IDENTITY" "${app_path}" -v
+    elif [[ "$fork_bundle" = true ]]; then
+        codesign --force --sign - "${app_path}/Contents/MacOS/cli"
+        codesign --force --sign - "${app_path}/Contents/MacOS/git"
+        codesign --force --sign - "${app_path}"
     else
-        local signing_key=${MACOS_SIGNING_KEY:--}
-        if [[ "$fork_bundle" = true ]]; then
-            signing_key=-
-        else
-            echo "One or more of the following variables are missing: MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, APPLE_NOTARIZATION_KEY, APPLE_NOTARIZATION_KEY_ID, APPLE_NOTARIZATION_ISSUER_ID"
-        fi
+        echo "One or more of the following variables are missing: MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, APPLE_NOTARIZATION_KEY, APPLE_NOTARIZATION_KEY_ID, APPLE_NOTARIZATION_ISSUER_ID"
 
         echo "====== WARNING ======"
         echo "This bundle is being signed without all entitlements, some features (e.g. universal links) will not work"
@@ -266,7 +272,7 @@ function sign_app_binaries() {
         # then comment out this line.
         cat crates/zed/resources/zed.entitlements | sed '/com.apple.developer.associated-domains/,+1d' > "${app_path}/Contents/Resources/zed.entitlements"
 
-        codesign --force --deep --entitlements "${app_path}/Contents/Resources/zed.entitlements" --sign "$signing_key" "${app_path}" -v
+        codesign --force --deep --entitlements "${app_path}/Contents/Resources/zed.entitlements" --sign "${MACOS_SIGNING_KEY:--}" "${app_path}" -v
     fi
 
     bundle_name=$(basename "$app_path")
@@ -304,7 +310,7 @@ function sign_app_binaries() {
         ln -s /Applications ${dmg_source_directory}
 
         echo "Creating final DMG at ${dmg_file_path} using ${dmg_source_directory}"
-        hdiutil create -volname Zed -srcfolder "${dmg_source_directory}" -ov -format UDZO "${dmg_file_path}"
+        hdiutil create -volname "$bundle_volume" -srcfolder "${dmg_source_directory}" -ov -format UDZO "${dmg_file_path}"
 
         # If someone runs this bundle script locally, a symlink will be placed in `dmg_source_directory`.
         # This symlink causes CPU issues with Zed if the Zed codebase is the project being worked on, so we simply remove it for now.
