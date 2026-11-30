@@ -1,4 +1,4 @@
-name: Verify macOS desktop startup checks
+name: Verify Apple signing credentials
 
 on:
   push:
@@ -11,18 +11,44 @@ permissions:
 jobs:
   verify:
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
-        with:
-          ref: e9016377e8d76acdaf38b35471a3ee58b698ece2
-          persist-credentials: false
-      - name: Verify Apple tool availability
+      - name: Verify the signing identity and notarization authentication
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARIZATION_KEY: ${{ secrets.APPLE_NOTARIZATION_KEY }}
+          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
+          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
         run: |
-          xcrun notarytool submit --help | grep -E -- '--key-id|--issuer|--output-format|--wait'
-          xcrun --find stapler
-      - name: Exercise the window check with a system app
-        run: |
-          sed 's@^open -n -a .*@open -n -a "$app" "$workspace/check.txt"@' \
-            script/check-macos-editor > "$RUNNER_TEMP/check-smoke"
-          bash "$RUNNER_TEMP/check-smoke" /System/Applications/TextEdit.app
+          set -euo pipefail
+          umask 077
+          for secret in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_NOTARIZATION_KEY \
+              APPLE_NOTARIZATION_KEY_ID APPLE_NOTARIZATION_ISSUER_ID; do
+            if [[ -z "${!secret:-}" ]]; then
+              echo "Missing GitHub Actions secret: $secret" >&2
+              exit 1
+            fi
+          done
+          directory=$(mktemp -d "$RUNNER_TEMP/verify-apple-signing.XXXXXX")
+          keychain="$directory/verify.keychain-db"
+          password=$(openssl rand -hex 32)
+          trap 'if [[ -e "$keychain" ]]; then security delete-keychain "$keychain"; fi; rm -rf "$directory"' EXIT
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$directory/cert.p12"
+          printf '%s\n' "$APPLE_NOTARIZATION_KEY" > "$directory/notary.p8"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$directory/cert.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | awk '/"Developer ID Application:/ { print $2 }')
+          if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+            echo 'Expected one valid Developer ID Application identity with its private key.' >&2
+            exit 1
+          fi
+          echo 'Developer ID Application certificate and private key are valid.'
+          xcrun notarytool history --key "$directory/notary.p8" \
+            --key-id "$APPLE_NOTARIZATION_KEY_ID" --issuer "$APPLE_NOTARIZATION_ISSUER_ID" >/dev/null
+          echo 'Apple notarization authentication succeeded.'
