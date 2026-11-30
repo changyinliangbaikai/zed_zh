@@ -31,7 +31,14 @@ security create-keychain -p "$keychain_password" "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
 security import "$temporary_directory/certificate.p12" -k "$keychain" \
     -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+search_keychains=("$keychain")
+while IFS='"' read -r _ current_keychain _; do
+    if [[ -n "$current_keychain" && "$current_keychain" != "$keychain" ]]; then
+        search_keychains+=("$current_keychain")
+    fi
+done <<< "$(security list-keychains -d user)"
+security list-keychains -d user -s "${search_keychains[@]}"
 identity=$(security find-identity -v -p codesigning "$keychain" |
     awk '/"Developer ID Application:/ { print $2 }')
 if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
@@ -39,7 +46,7 @@ if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
     exit 1
 fi
 
-sign=(codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity")
+sign=(codesign --force --timestamp --options runtime --sign "$identity")
 "${sign[@]}" "$app/Contents/MacOS/cli"
 "${sign[@]}" "$app/Contents/MacOS/git"
 "${sign[@]}" --entitlements crates/zed/resources/zed.entitlements "$app"
@@ -49,7 +56,7 @@ mkdir "$temporary_directory/image"
 ditto "$app" "$temporary_directory/image/$(basename "$app")"
 ln -s /Applications "$temporary_directory/image/Applications"
 hdiutil create -volname 'Zed 中文版' -srcfolder "$temporary_directory/image" -format UDZO "$image"
-codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$image"
+codesign --force --timestamp --sign "$identity" "$image"
 
 notary_credentials=(--key "$temporary_directory/notary.p8" \
     --key-id "$APPLE_NOTARIZATION_KEY_ID" --issuer "$APPLE_NOTARIZATION_ISSUER_ID")
