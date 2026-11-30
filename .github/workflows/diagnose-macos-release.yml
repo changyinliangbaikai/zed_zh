@@ -1,4 +1,4 @@
-name: Cancel the obsolete macOS build
+name: Verify macOS desktop startup checks
 
 on:
   push:
@@ -6,23 +6,23 @@ on:
       - codex/macos-release-diagnosis
 
 permissions:
-  actions: write
+  contents: read
 
 jobs:
-  cancel-obsolete-build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 10
     steps:
-      - name: Cancel the superseded release build
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: e9016377e8d76acdaf38b35471a3ee58b698ece2
+          persist-credentials: false
+      - name: Verify Apple tool availability
         run: |
-          set -euo pipefail
-          run="/repos/$GITHUB_REPOSITORY/actions/runs/46367802288"
-          expected='d02c0e411b0daf92194251c0a9adf49fc88534f1 release/zed-zh-v1.32.0-r2'
-          actual=$(gh api "$run" --jq '.head_sha + " " + .head_branch')
-          test "$actual" = "$expected"
-          status=$(gh api "$run" --jq .status)
-          if [[ "$status" != completed ]]; then
-            gh api --method POST "$run/cancel"
-          fi
+          xcrun notarytool submit --help | grep -E -- '--key-id|--issuer|--output-format|--wait'
+          xcrun stapler help
+      - name: Exercise the window check with a system app
+        run: |
+          sed 's@^open -n -a .*@open -n -a "$app" "$workspace/check.txt"@' \
+            script/check-macos-editor > "$RUNNER_TEMP/check-smoke"
+          bash "$RUNNER_TEMP/check-smoke" /System/Applications/TextEdit.app
