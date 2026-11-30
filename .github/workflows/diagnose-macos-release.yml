@@ -1,0 +1,73 @@
+name: Diagnose the published macOS app
+
+on:
+  push:
+    branches:
+      - codex/macos-release-diagnosis
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - name: Check signing configuration
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARIZATION_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
+        run: |
+          if [[ -n "$CERTIFICATE" && -n "$CERTIFICATE_PASSWORD" && -n "$NOTARY_KEY" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]]; then
+            echo 'Developer ID and notarization inputs are configured.'
+          else
+            echo 'Developer ID and notarization inputs are incomplete.'
+          fi
+      - name: Verify and start the released app
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/zed-release-diagnose.XXXXXX")
+          mkdir -p "$work/mount" "$work/data"
+          image="$work/published.dmg"
+          curl --fail --location --retry 3 --output "$image" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/zed-zh-v1.32.0/Zed-ZH-macOS-arm64.dmg"
+          printf '%s  %s\n' d796c52d93039ee4174925c3569deeaa50b39ac6fbc19b43ee3b3872dd4cb4b0 "$image" |
+            shasum -a 256 -c -
+          hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" "$image"
+          trap 'hdiutil detach "$work/mount" >/dev/null' EXIT
+          app="$work/Zed Dev.app"
+          ditto "$work/mount/Zed Dev.app" "$app"
+          plist="$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 --entitlements :- "$app" 2>&1
+          verdict=0
+          syspolicy_check distribution "$app" || verdict=$?
+          printf 'Gatekeeper assessment exit status: %s\n' "$verdict"
+          sw_vers
+          touch "$work/start"
+          RUST_BACKTRACE=1 "$app/Contents/MacOS/zed" --user-data-dir "$work/data" > "$work/console.log" 2>&1 &
+          pid=$!
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo 'Editor stayed running for 30 seconds.'
+            kill "$pid"
+            wait "$pid" || true
+          else
+            editor_status=0
+            wait "$pid" || editor_status=$?
+            printf 'Editor exited during startup with status %s\n' "$editor_status"
+          fi
+          cat "$work/console.log"
+          find "$work/data" -type f -iname 'Zed*.log' -print -exec tail -n 180 {} \;
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'zed*.ips' \
+            -newer "$work/start" -print -exec head -c 30000 {} \; 2>/dev/null || true
