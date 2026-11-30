@@ -20,7 +20,7 @@ jobs:
       - name: Verify Apple tool availability
         run: |
           xcrun notarytool submit --help | grep -E -- '--key-id|--issuer|--output-format|--wait'
-          xcrun stapler help
+          xcrun --find stapler
       - name: Exercise the window check with a system app
         run: |
           sed 's@^open -n -a .*@open -n -a "$app" "$workspace/check.txt"@' \
