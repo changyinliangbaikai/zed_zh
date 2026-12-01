@@ -164,6 +164,9 @@ impl Settings for ProxySettings {
 }
 
 pub fn init(client: &Arc<Client>, cx: &mut App) {
+    if !client.accounts_enabled {
+        return;
+    }
     let client = Arc::downgrade(client);
     cx.on_action({
         let client = client.clone();
@@ -206,6 +209,7 @@ impl Global for GlobalClient {}
 
 pub struct Client {
     id: AtomicU64,
+    accounts_enabled: bool,
     peer: Arc<Peer>,
     http: Arc<HttpClientWithUrl>,
     cloud_client: Arc<CloudApiClient>,
@@ -560,6 +564,7 @@ impl Client {
     ) -> Arc<Self> {
         Arc::new(Self {
             id: AtomicU64::new(0),
+            accounts_enabled: !settings::is_local_editor(cx),
             peer: Peer::new(0),
             telemetry: Telemetry::new(clock, http.clone(), cx),
             cloud_client: Arc::new(CloudApiClient::new(http.clone())),
@@ -862,11 +867,18 @@ impl Client {
         }
     }
 
+    fn require_account_support(&self) -> Result<()> {
+        anyhow::ensure!(self.accounts_enabled, "Zed accounts are disabled in this build");
+        Ok(())
+    }
+
     pub async fn has_credentials(&self, cx: &AsyncApp) -> bool {
-        self.credentials_provider
-            .read_credentials(cx)
-            .await
-            .is_some()
+        self.accounts_enabled
+            && self
+                .credentials_provider
+                .read_credentials(cx)
+                .await
+                .is_some()
     }
 
     pub async fn sign_in(
@@ -874,6 +886,7 @@ impl Client {
         try_provider: bool,
         cx: &AsyncApp,
     ) -> Result<Credentials> {
+        self.require_account_support()?;
         let is_reauthenticating = if self.status().borrow().is_signed_out() {
             self.set_status(Status::Authenticating, cx);
             false
@@ -1036,6 +1049,7 @@ impl Client {
         try_provider: bool,
         cx: &AsyncApp,
     ) -> Result<()> {
+        self.require_account_support()?;
         // Don't try to sign in again if we're already connected to Collab, as it will temporarily disconnect us.
         if self.status().borrow().is_connected() {
             return Ok(());
@@ -1420,6 +1434,9 @@ impl Client {
     }
 
     pub fn authenticate_with_browser(self: &Arc<Self>, cx: &AsyncApp) -> Task<Result<Credentials>> {
+        if let Err(error) = self.require_account_support() {
+            return Task::ready(Err(error));
+        }
         let http = self.http.clone();
         let this = self.clone();
         cx.spawn(async move |cx| {
@@ -1671,6 +1688,9 @@ impl Client {
     }
 
     pub async fn sign_out(self: &Arc<Self>, cx: &AsyncApp) {
+        if !self.accounts_enabled {
+            return;
+        }
         self.state.write().credentials = None;
         self.cloud_client.clear_credentials();
         self.disconnect(cx);
@@ -1696,6 +1716,9 @@ impl Client {
     }
 
     pub fn reconnect(self: &Arc<Self>, cx: &AsyncApp) {
+        if !self.accounts_enabled {
+            return;
+        }
         self.peer.teardown();
         self.set_status(Status::ConnectionLost, cx);
     }
@@ -2003,6 +2026,27 @@ mod tests {
             ProxySettings::from_settings(&content).proxy.as_deref(),
             Some("http://127.0.0.1:10809")
         );
+    }
+
+    #[gpui::test]
+    async fn test_local_editor_blocks_account_authentication(cx: &mut TestAppContext) {
+        let client = cx.update(|cx| {
+            settings::init_local_editor(cx);
+            Client::new(
+                Arc::new(FakeSystemClock::new()),
+                FakeHttpClient::with_404_response(),
+                cx,
+            )
+        });
+        client.override_authenticate(|_| panic!("local editor attempted to authenticate"));
+        let cx = cx.to_async();
+
+        assert!(!client.has_credentials(&cx).await);
+        assert!(client.sign_in_with_optional_connect(true, &cx).await.is_err());
+        assert!(client.connect(true, &cx).await.into_response().is_err());
+        assert!(client.authenticate_with_browser(&cx).await.is_err());
+        client.reconnect(&cx);
+        assert!(client.status().borrow().is_signed_out());
     }
 
     #[gpui::test(iterations = 10)]

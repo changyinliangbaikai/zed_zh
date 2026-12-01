@@ -39,6 +39,7 @@ use util::{
 use workspace::{Item, SaveIntent, Workspace, notifications::NotifyResultExt};
 use workspace::{SplitDirection, notifications::DetachAndPromptErr};
 use zed_actions::{OpenDocs, RevealTarget};
+use zed_i18n::t;
 
 use crate::{
     ToggleMarksView, ToggleRegistersView, Vim, VimSettings,
@@ -340,9 +341,9 @@ pub fn register(editor: &mut Editor, cx: &mut Context<Vim>) {
     Vim::action(editor, cx, |_, _: &ArgumentRequired, window, cx| {
         let _ = window.prompt(
             gpui::PromptLevel::Critical,
-            "Argument required",
+            &t!("vim.command.argument_required"),
             None,
-            &["Cancel"],
+            &[gpui::PromptButton::new(t!("vim.command.cancel"))],
             cx,
         );
     });
@@ -510,15 +511,15 @@ pub fn register(editor: &mut Editor, cx: &mut Context<Vim>) {
             {
                 let answer = window.prompt(
                     gpui::PromptLevel::Critical,
-                    &format!(
-                        "{} already exists. Do you want to replace it?",
-                        project_path.path.display(path_style)
+                    &t!(
+                        "vim.command.path_exists_prompt",
+                        path = project_path.path.display(path_style)
                     ),
-                    Some(
-                        "A file or folder with the same name already exists. \
-                        Replacing it will overwrite its current contents.",
-                    ),
-                    &["Replace", "Cancel"],
+                    Some(&t!("vim.command.file_exists_detail")),
+                    &[
+                        gpui::PromptButton::new(t!("vim.command.replace")),
+                        gpui::PromptButton::new(t!("vim.command.cancel")),
+                    ],
                     cx,
                 );
                 cx.spawn_in(window, async move |editor, cx| {
@@ -576,9 +577,9 @@ pub fn register(editor: &mut Editor, cx: &mut Context<Vim>) {
         fn err(s: String, window: &mut Window, cx: &mut Context<Editor>) {
             let _ = window.prompt(
                 gpui::PromptLevel::Critical,
-                &format!("Invalid argument: {}", s),
+                &t!("vim.command.invalid_argument", argument = s),
                 None,
-                &["Cancel"],
+                &[gpui::PromptButton::new(t!("vim.command.cancel"))],
                 cx,
             );
         }

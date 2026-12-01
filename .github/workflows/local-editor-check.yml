@@ -1,0 +1,55 @@
+name: Check the desktop editor
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-editor-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - name: Check the English and Simplified Chinese catalogs
+        run: python3 script/check-locales.py
+      - name: Test locale lookup and language switching
+        run: cargo test --locked -p zed_i18n --lib
+      - name: Install Linux build dependencies
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' |
+            sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
+          ./script/linux
+      - name: Check the desktop and SSH server targets
+        run: cargo check --locked -p zed -p remote_server
+      - name: Check settings and account behavior
+        run: |
+          cargo test --locked -p settings -p client --lib test_local_editor
+          cargo test --locked -p settings --lib test_ui_language_preference
+
+  devcontainer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - name: Build the development container
+        run: docker build -f .devcontainer/Dockerfile -t zed-dev-container .
+      - name: Verify the toolchain and system libraries
+        run: |
+          docker run --rm --workdir /tmp/zed-build zed-dev-container sh -ec '
+            rustc --version
+            cargo --version
+            pkg-config --exists alsa fontconfig openssl wayland-client x11-xcb
+          '

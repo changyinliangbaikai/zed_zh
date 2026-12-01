@@ -5,6 +5,7 @@ mod granted_write_path;
 mod keymap_file;
 mod settings_file;
 mod settings_store;
+mod ui_language_setting;
 mod vscode_import;
 
 pub use settings_macros::RegisterSetting;
@@ -42,6 +43,7 @@ pub use keymap_file::{
     KeybindUpdateTarget, KeymapFile, KeymapFileLoadResult,
 };
 pub use settings_file::*;
+pub use ui_language_setting::UiLanguage;
 pub use settings_json::*;
 pub use settings_store::{
     DefaultSemanticTokenRules, InvalidSettingsError, LSP_SETTINGS_SCHEMA_URL_PREFIX,
@@ -145,6 +147,41 @@ pub fn init(cx: &mut App) {
     let settings = SettingsStore::new(cx, &default_settings());
     cx.set_global(settings);
     SettingsStore::observe_active_settings_profile_name(cx).detach();
+}
+
+struct LocalEditor;
+
+impl Global for LocalEditor {}
+
+pub fn init_local_editor(cx: &mut App) {
+    cx.set_global(LocalEditor);
+    init(cx);
+}
+
+pub fn is_local_editor(cx: &App) -> bool {
+    cx.has_global::<LocalEditor>()
+}
+
+pub fn is_action_disabled_in_local_editor(action: &str, cx: &App) -> bool {
+    if !is_local_editor(cx) {
+        return false;
+    }
+    let Some((namespace, name)) = action.split_once("::") else {
+        return false;
+    };
+    match namespace {
+        "acp" | "agent" | "agents_sidebar" | "assistant" | "client" | "collab" | "collab_panel"
+        | "channel_modal" | "copilot" | "edit_prediction" | "inline_assistant"
+        | "zed_predict_onboarding" | "zeta" => true,
+        "editor" | "dev" => name.contains("EditPrediction"),
+        "onboarding" => matches!(name, "SignIn" | "OpenAccount"),
+        "workspace" => matches!(
+            name,
+            "FollowNextCollaborator" | "Unfollow" | "ToggleEditPrediction" | "UseAgenticLayout"
+        ),
+        "zed" => matches!(name, "OpenAccountSettings" | "AcpRegistry"),
+        _ => false,
+    }
 }
 
 pub fn default_settings() -> Cow<'static, str> {

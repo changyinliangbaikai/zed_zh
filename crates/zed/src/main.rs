@@ -19,7 +19,7 @@ use agent_ui::AgentPanel;
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use cli::FORCE_CLI_MODE_ENV_VAR_NAME;
-use client::{Client, ProxySettings, RefreshLlmTokenListener, UserStore, parse_zed_link};
+use client::{Client, ProxySettings, UserStore, parse_zed_link};
 use collab_ui::channel_view::ChannelView;
 use collections::HashMap;
 use crashes::InitCrashHandler;
@@ -43,7 +43,6 @@ use gpui_tokio::Tokio;
 use language::LanguageRegistry;
 use onboarding::{FIRST_OPEN, show_onboarding_view};
 use project_panel::ProjectPanel;
-use prompt_store::PromptBuilder;
 use remote::RemoteConnectionOptions;
 use reqwest_client::ReqwestClient;
 
@@ -81,10 +80,11 @@ use workspace::{
 };
 use zed::{
     OpenListener, OpenRequest, RawOpenRequest, app_menus, build_window_options,
-    derive_paths_with_position, edit_prediction_registry, handle_cli_connection,
-    handle_cli_request, handle_keymap_file_changes, initialize_workspace,
-    open_paths_with_positions,
+    derive_paths_with_position, handle_cli_connection,
+    handle_cli_request, handle_keymap_file_changes, handle_ui_language_changes,
+    initialize_workspace, open_paths_with_positions,
 };
+use zed_i18n::t;
 
 use crate::zed::{CrashHandler, OpenRequestKind, eager_load_active_theme_and_icon_theme};
 
@@ -139,9 +139,9 @@ fn files_not_created_on_launch(errors: HashMap<io::ErrorKind, Vec<&Path>>) {
                     .update(cx, |_, window, cx| {
                         let response = window.prompt(
                             gpui::PromptLevel::Critical,
-                            message,
+                            &t!("zed.startup.launch_failed"),
                             Some(&error_details),
-                            &["Exit"],
+                            &[gpui::PromptButton::new(t!("zed.common.exit"))],
                             cx,
                         );
 
@@ -181,16 +181,21 @@ fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
             };
 
             let notification_id = "dev.zed.Oops";
+            // 桌面通知标题与正文走 i18n;eprintln 输出属日志,保持英文
+            // Desktop notification title/body are localized; the eprintln
+            // output above is a log line and stays in English.
+            let summary = t!("zed.startup.launch_failed");
+            let body = t!(
+                "zed.startup.linux_launch_failed_body",
+                error = format!("{e:?}")
+            );
+            // t! 返回 Cow<'static, str>，不能调用 .as_str()（str::as_str
+            // 仍是 unstable，E0658）；改用解引用强制转换取 &str。
             proxy
                 .add_notification(
                     notification_id,
-                    Notification::new("Zed failed to launch")
-                        .body(Some(
-                            format!(
-                                "{e:?}. See https://zed.dev/docs/linux for troubleshooting steps."
-                            )
-                            .as_str(),
-                        ))
+                    Notification::new(&summary)
+                        .body(Some(&*body))
                         .priority(Priority::High)
                         .icon(ashpd::desktop::Icon::with_names(&[
                             "dialog-question-symbolic",
@@ -208,6 +213,10 @@ static STARTUP_TIME: OnceLock<Instant> = OnceLock::new();
 
 fn main() {
     STARTUP_TIME.get_or_init(|| Instant::now());
+
+    // 初始化界面国际化(默认 zh-CN),必须在任何 UI 构建之前完成
+    // Initialize UI i18n (default zh-CN) before any UI is built.
+    zed_i18n::init();
 
     // If this process was re-executed as a Linux sandbox helper, run that mode
     // without returning. Must run before argument parsing: the wrapped command's
@@ -505,10 +514,14 @@ fn main() {
         if let Some(app_commit_sha) = app_commit_sha {
             AppCommitSha::set_global(app_commit_sha, cx);
         }
-        settings::init(cx);
+        settings::init_local_editor(cx);
         zlog_settings::init(cx);
         zed::watch_settings_files(fs.clone(), cx);
         handle_keymap_file_changes(user_keymap_file_rx, user_keymap_watcher, cx);
+        // 按用户设置应用界面语言并监听后续切换(在设置加载之后、UI 构建之前)
+        // Apply the configured UI language and watch for later switches
+        // (after settings are loaded, before the UI is built).
+        handle_ui_language_changes(cx);
 
         let user_agent = format!(
             "Zed/{} ({}; {})",
@@ -601,7 +614,6 @@ fn main() {
         project::Project::init(&client, cx);
         debugger_ui::init(cx);
         debugger_tools::init(cx);
-        client::init(&client, cx);
         feature_flags::FeatureFlagStore::init(cx);
 
         let system_id = cx.foreground_executor().block_on(system_id).ok();
@@ -633,8 +645,6 @@ fn main() {
             }
         })
         .detach();
-
-        let is_new_install = matches!(&installation_id, Some(IdType::New(_)));
 
         // We should rename these in the future to `first app open`, `first app open for release channel`, and `app open`
         if let (Some(system_id), Some(installation_id)) = (&system_id, &installation_id) {
@@ -686,50 +696,9 @@ fn main() {
             cx.background_executor().clone(),
         );
         command_palette::init(cx);
-        let copilot_chat_configuration = copilot_chat::CopilotChatConfiguration {
-            enterprise_uri: settings::CopilotSettings::get_global(cx)
-                .enterprise_uri
-                .clone(),
-        };
-        let credentials_provider = zed_credentials_provider::global(cx);
-        copilot_chat::init(
-            app_state.client.http_client(),
-            credentials_provider,
-            copilot_chat_configuration,
-            cx,
-        );
-
-        copilot_ui::init(&app_state, cx);
-        language_model::init(cx);
-        RefreshLlmTokenListener::register(
-            app_state.client.clone(),
-            app_state.user_store.clone(),
-            cx,
-        );
-        language_models::init(app_state.user_store.clone(), app_state.client.clone(), cx);
-        acp_tools::init(cx);
         zed::telemetry_log::init(cx);
         zed::remote_debug::init(cx);
-        edit_prediction_ui::init(cx);
-        web_search::init(cx);
-        web_search_providers::init(app_state.client.clone(), app_state.user_store.clone(), cx);
         snippet_provider::init(cx);
-        edit_prediction_registry::init(app_state.client.clone(), app_state.user_store.clone(), cx);
-        let prompt_builder = PromptBuilder::load(app_state.fs.clone(), stdout_is_a_pty(), cx);
-        project::AgentRegistryStore::init_global(
-            cx,
-            app_state.fs.clone(),
-            app_state.client.http_client(),
-        );
-        agent_ui::init(
-            app_state.fs.clone(),
-            prompt_builder,
-            app_state.languages.clone(),
-            is_new_install,
-            false,
-            cx,
-        );
-        zed::watch_user_agents_md(app_state.fs.clone(), cx);
 
         repl::init(app_state.fs.clone(), cx);
         recent_projects::init(cx);
@@ -746,6 +715,7 @@ fn main() {
 
         audio::init(cx);
         workspace::init(app_state.clone(), cx);
+        title_bar::init(cx);
         ui_prompt::init(cx);
 
         go_to_line::init(cx);
@@ -759,7 +729,6 @@ fn main() {
         outline_panel::init(cx);
         tasks_ui::init(cx);
         snippets_ui::init(cx);
-        channel::init(&app_state.client, app_state.user_store.clone(), cx);
         search::init(cx);
         lsp_locations::init(cx);
         cx.set_global(workspace::PaneSearchBarCallbacks {
@@ -782,9 +751,6 @@ fn main() {
         theme_selector::init(cx);
         settings_profile_selector::init(cx);
         language_tools::init(cx);
-        call::init(app_state.client.clone(), app_state.user_store.clone(), cx);
-        notifications::init(app_state.client.clone(), app_state.user_store.clone(), cx);
-        collab_ui::init(&app_state, cx);
         git_ui::init(cx);
         feedback::init(cx);
         markdown_preview::init(cx);
@@ -794,7 +760,6 @@ fn main() {
         settings_ui::init(cx);
         keymap_editor::init(cx);
         extensions_ui::init(cx);
-        edit_prediction::init(cx);
         inspector_ui::init(app_state.clone(), cx);
         json_schema_store::init(cx);
         miniprofiler_ui::init(*STARTUP_TIME.get().unwrap(), cx);
@@ -804,7 +769,6 @@ fn main() {
 
         cx.observe_global::<SettingsStore>({
             let http = app_state.client.http_client();
-            let client = app_state.client.clone();
             move |cx| {
                 for &mut window in cx.windows().iter_mut() {
                     let background_appearance = cx.theme().window_background_appearance();
@@ -830,9 +794,6 @@ fn main() {
                 let new_host = &client::ClientSettings::get_global(cx).server_url;
                 if &http.base_url() != new_host {
                     http.set_base_url(new_host);
-                    if client.status().borrow().is_connected() {
-                        client.reconnect(&cx.to_async());
-                    }
                 }
             }
         })
@@ -887,12 +848,6 @@ fn main() {
         initialize_workspace(app_state.clone(), cx);
 
         cx.activate(true);
-
-        cx.spawn({
-            let client = app_state.client.clone();
-            async move |cx| authenticate(client, cx).await
-        })
-        .detach_and_log_err(cx);
 
         let urls: Vec<_> = args
             .paths_or_urls
@@ -1408,7 +1363,11 @@ async fn restore_local_windows(
         }
     }
     if error_count > 0 {
-        let message = restore_errors_message(error_count);
+        let message = if error_count == 1 {
+            t!("zed.toast.restore_failed_one").to_string()
+        } else {
+            t!("zed.toast.restore_failed_many", count = error_count)
+        };
         cx.update(|cx| show_toast_in_active_workspace(&message, cx));
     }
     restored_in_time
@@ -1465,17 +1424,6 @@ async fn repository_paths(fs: &dyn Fs, paths: &[PathBuf]) -> Vec<PathBuf> {
         );
     }
     repositories
-}
-
-fn restore_errors_message(error_count: usize) -> String {
-    if error_count == 1 {
-        "Failed to restore 1 workspace. Check logs for details.".to_string()
-    } else {
-        format!(
-            "Failed to restore {} workspaces. Check logs for details.",
-            error_count
-        )
-    }
 }
 
 fn show_toast_in_active_workspace(message: &str, cx: &mut App) -> bool {
@@ -1861,20 +1809,6 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
     }
 }
 
-async fn authenticate(client: Arc<Client>, cx: &AsyncApp) -> Result<()> {
-    if stdout_is_a_pty() {
-        if client::IMPERSONATE_LOGIN.is_some() {
-            client.sign_in_with_optional_connect(false, cx).await?;
-        } else if client.has_credentials(cx).await {
-            client.sign_in_with_optional_connect(true, cx).await?;
-        }
-    } else if client.has_credentials(cx).await {
-        client.sign_in_with_optional_connect(true, cx).await?;
-    }
-
-    Ok(())
-}
-
 async fn system_id() -> Result<IdType> {
     let key_name = "system_id".to_string();
     let db = GlobalKeyValueStore::global();
@@ -1977,7 +1911,11 @@ pub(crate) async fn restore_or_create_workspace(
         }
 
         if error_count > 0 {
-            let message = restore_errors_message(error_count);
+            let message = if error_count == 1 {
+                t!("zed.toast.restore_failed_one").to_string()
+            } else {
+                t!("zed.toast.restore_failed_many", count = error_count)
+            };
 
             // Try to find an active workspace to show the toast
             let toast_shown = cx.update(|cx| show_toast_in_active_workspace(&message, cx));

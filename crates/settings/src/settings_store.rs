@@ -301,7 +301,7 @@ impl SettingsStore {
     }
 
     pub fn new_with_semantic_tokens(cx: &mut App, default_settings: &str) -> Self {
-        let default_settings = Self::parse_default_settings(default_settings).unwrap();
+        let default_settings = Self::parse_default_settings(default_settings, cx).unwrap();
         Self::from_settings_content(cx, default_settings)
     }
 
@@ -935,6 +935,9 @@ impl SettingsStore {
     ) {
         let default_settings = Rc::make_mut(&mut self.default_settings);
         update(default_settings);
+        if crate::is_local_editor(cx) {
+            default_settings.project.disable_ai = Some(true.into());
+        }
         self.recompute_values(None, cx);
     }
 
@@ -946,7 +949,7 @@ impl SettingsStore {
         default_settings_content: &str,
         cx: &mut App,
     ) -> Result<()> {
-        self.default_settings = Self::parse_default_settings(default_settings_content)?.into();
+        self.default_settings = Self::parse_default_settings(default_settings_content, cx)?.into();
         self.recompute_values(None, cx);
         Ok(())
     }
@@ -957,11 +960,14 @@ impl SettingsStore {
     ///
     /// Unlike user settings, default settings are used directly as the base for all
     /// merges, so overrides must be resolved up front.
-    fn parse_default_settings(default_settings: &str) -> Result<SettingsContent> {
+    fn parse_default_settings(default_settings: &str, cx: &App) -> Result<SettingsContent> {
         let parsed = UserSettingsContent::parse_json_with_comments(default_settings)?;
         let mut merged = (*parsed.content).clone();
         merged.merge_from_option(parsed.for_release_channel());
         merged.merge_from_option(parsed.for_os());
+        if crate::is_local_editor(cx) {
+            merged.project.disable_ai = Some(true.into());
+        }
         Ok(merged)
     }
 
@@ -1888,6 +1894,42 @@ mod tests {
             &AutoUpdateSetting { auto_update: false },
             "dev override from default settings should apply",
         );
+    }
+
+    #[gpui::test]
+    fn test_local_editor_keeps_ai_disabled_after_settings_reload(cx: &mut App) {
+        struct AiDisabled(Option<crate::SaturatingBool>);
+
+        impl Settings for AiDisabled {
+            fn from_settings(content: &SettingsContent) -> Self {
+                Self(content.project.disable_ai)
+            }
+        }
+
+        crate::init_local_editor(cx);
+        let worktree_id = WorktreeId::from_usize(1);
+        SettingsStore::update_global(cx, |store, cx| {
+            store.register_setting::<AiDisabled>();
+            let enable_ai = r#"{ "disable_ai": false }"#;
+            store.set_user_settings(enable_ai, cx).unwrap();
+            store
+                .set_local_settings(
+                    worktree_id,
+                    LocalSettingsPath::InWorktree(rel_path("root").into()),
+                    LocalSettingsKind::Settings,
+                    Some(enable_ai),
+                    cx,
+                )
+                .unwrap();
+            store.set_default_settings(&default_settings(), cx).unwrap();
+
+            assert_eq!(store.merged_settings().project.disable_ai, Some(true.into()));
+            let local_settings = store.get::<AiDisabled>(Some(SettingsLocation {
+                worktree_id,
+                path: rel_path("root/file.rs"),
+            }));
+            assert_eq!(local_settings.0, Some(true.into()));
+        });
     }
 
     #[gpui::test]

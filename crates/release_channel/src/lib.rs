@@ -204,6 +204,10 @@ impl ReleaseChannel {
 
     /// Returns the display name for this [`ReleaseChannel`].
     pub fn display_name(&self) -> &'static str {
+        #[cfg(target_os = "macos")]
+        if option_env!("ZED_FORK_BUNDLE").is_some() {
+            return "Zed 中文版";
+        }
         match self {
             ReleaseChannel::Dev => "Zed Dev",
             ReleaseChannel::Nightly => "Zed Nightly",
@@ -226,6 +230,10 @@ impl ReleaseChannel {
     /// and WM_CLASS on X11.
     /// This also has to match the bundle identifier for Zed on macOS.
     pub fn app_id(&self) -> &'static str {
+        #[cfg(target_os = "macos")]
+        if option_env!("ZED_FORK_BUNDLE").is_some() {
+            return "io.github.changyinliangbaikai.zed-zh";
+        }
         match self {
             ReleaseChannel::Dev => "dev.zed.Zed-Dev",
             ReleaseChannel::Nightly => "dev.zed.Zed-Nightly",

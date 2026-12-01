@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui::{WeakEntity, linear_color_stop, linear_gradient};
 use menu::{SelectNext, SelectPrevious};
+use zed_i18n::t;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -144,7 +145,7 @@ impl SectionVisibility {
 
 struct SectionEntry {
     icon: IconName,
-    title: &'static str,
+    title: SharedString,
     action: &'static dyn Action,
     visibility_guard: SectionVisibility,
 }
@@ -153,7 +154,7 @@ impl SectionEntry {
     fn render(&self, button_index: usize, focus: &FocusHandle) -> Option<impl IntoElement> {
         self.visibility_guard.is_visible().then(|| {
             SectionButton::new(
-                self.title,
+                self.title.clone(),
                 self.icon,
                 self.action,
                 button_index,
@@ -163,66 +164,70 @@ impl SectionEntry {
     }
 }
 
-const CONTENT: (Section<4>, Section<3>) = (
-    Section {
-        title: "Get Started",
-        entries: [
-            SectionEntry {
-                icon: IconName::Plus,
-                title: "New File",
-                action: &NewFile,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::FolderOpen,
-                title: "Open Project",
-                action: &Open::DEFAULT,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::CloudDownload,
-                title: "Clone Repository",
-                action: &GitClone,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::ListCollapse,
-                title: "Open Command Palette",
-                action: &command_palette::Toggle,
-                visibility_guard: SectionVisibility::Always,
-            },
-        ],
-    },
-    Section {
-        title: "Configure",
-        entries: [
-            SectionEntry {
-                icon: IconName::Settings,
-                title: "Open Settings",
-                action: &OpenSettings,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::Keyboard,
-                title: "Customize Keymaps",
-                action: &OpenKeymap,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::Blocks,
-                title: "Explore Extensions",
-                action: &Extensions {
-                    category_filter: None,
-                    id: None,
+fn welcome_sections() -> (Section<4>, Section<3>) {
+    static EXPLORE_EXTENSIONS: Extensions = Extensions {
+        category_filter: None,
+        id: None,
+    };
+
+    (
+        Section {
+            title: t!("workspace.welcome.get_started").into(),
+            entries: [
+                SectionEntry {
+                    icon: IconName::Plus,
+                    title: t!("workspace.welcome.new_file").into(),
+                    action: &NewFile,
+                    visibility_guard: SectionVisibility::Always,
                 },
-                visibility_guard: SectionVisibility::Always,
-            },
-        ],
-    },
-);
+                SectionEntry {
+                    icon: IconName::FolderOpen,
+                    title: t!("workspace.welcome.open_project").into(),
+                    action: &Open::DEFAULT,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::CloudDownload,
+                    title: t!("workspace.welcome.clone_repository").into(),
+                    action: &GitClone,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::ListCollapse,
+                    title: t!("workspace.welcome.open_command_palette").into(),
+                    action: &command_palette::Toggle,
+                    visibility_guard: SectionVisibility::Always,
+                },
+            ],
+        },
+        Section {
+            title: t!("workspace.welcome.configure").into(),
+            entries: [
+                SectionEntry {
+                    icon: IconName::Settings,
+                    title: t!("workspace.welcome.open_settings").into(),
+                    action: &OpenSettings,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::Keyboard,
+                    title: t!("workspace.welcome.customize_keymaps").into(),
+                    action: &OpenKeymap,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::Blocks,
+                    title: t!("workspace.welcome.explore_extensions").into(),
+                    action: &EXPLORE_EXTENSIONS,
+                    visibility_guard: SectionVisibility::Always,
+                },
+            ],
+        },
+    )
+}
 
 struct Section<const COLS: usize> {
-    title: &'static str,
+    title: SharedString,
     entries: [SectionEntry; COLS],
 }
 
@@ -354,7 +359,7 @@ impl WelcomePage {
                             .color(Color::Muted)
                             .size(IconSize::Small),
                     )
-                    .child(Label::new("Collaborate with Agents")),
+                    .child(Label::new(t!("workspace.welcome.collaborate_with_agents"))),
             )
             .child(
                 Label::new(description)
@@ -363,7 +368,7 @@ impl WelcomePage {
                     .mb_2(),
             )
             .child(
-                Button::new("open-agent", "Open Agent Panel")
+                Button::new("open-agent", t!("workspace.welcome.open_agent_panel"))
                     .full_width()
                     .tab_index(tab_index as isize)
                     .style(ButtonStyle::Outlined)
@@ -384,7 +389,7 @@ impl WelcomePage {
     ) -> impl IntoElement {
         v_flex()
             .w_full()
-            .child(SectionHeader::new("Recent Projects"))
+            .child(SectionHeader::new(t!("workspace.welcome.recent_projects")))
             .children(recent_projects)
     }
 
@@ -416,7 +421,7 @@ impl WelcomePage {
 
 impl Render for WelcomePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (first_section, second_section) = CONTENT;
+        let (first_section, second_section) = welcome_sections();
         let first_section_entries = first_section.entries.len();
         let mut next_tab_index = first_section_entries + second_section.entries.len();
 
@@ -451,9 +456,9 @@ impl Render for WelcomePage {
         };
 
         let welcome_label = if self.fallback_to_recent_projects {
-            "Welcome back to Zed"
+            t!("workspace.welcome.welcome_back")
         } else {
-            "Welcome to Zed"
+            t!("workspace.welcome.welcome_to_zed")
         };
 
         h_flex()
@@ -483,7 +488,7 @@ impl Render for WelcomePage {
                             .child(Vector::square(VectorName::ZedLogo, rems_from_px(45_f32)))
                             .child(
                                 v_flex().child(Headline::new(welcome_label)).child(
-                                    Label::new("The editor for what's next")
+                                    Label::new(t!("workspace.welcome.tagline"))
                                         .size(LabelSize::Small)
                                         .color(Color::Muted)
                                         .italic(),
@@ -500,13 +505,16 @@ impl Render for WelcomePage {
                     .when(!self.fallback_to_recent_projects, |this| {
                         this.child(
                             v_flex().gap_4().child(Divider::horizontal()).child(
-                                Button::new("welcome-exit", "Return to Onboarding")
-                                    .tab_index(next_tab_index as isize)
-                                    .full_width()
-                                    .label_size(LabelSize::XSmall)
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(OpenOnboarding.boxed_clone(), cx);
-                                    }),
+                                Button::new(
+                                    "welcome-exit",
+                                    t!("workspace.welcome.return_to_onboarding"),
+                                )
+                                .tab_index(next_tab_index as isize)
+                                .full_width()
+                                .label_size(LabelSize::XSmall)
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(OpenOnboarding.boxed_clone(), cx);
+                                }),
                             ),
                         )
                     }),
@@ -526,7 +534,7 @@ impl Item for WelcomePage {
     type Event = ItemEvent;
 
     fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        "Welcome".into()
+        t!("workspace.welcome.tab_title").into()
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {

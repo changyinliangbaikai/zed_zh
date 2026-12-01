@@ -770,7 +770,7 @@ pub fn execute_run(
             })
             .detach();
         }
-        settings::init(cx);
+        settings::init_local_editor(cx);
         let app_commit_sha = option_env!("ZED_COMMIT_SHA").map(|s| AppCommitSha::new(s.to_owned()));
         let app_version = AppVersion::load(
             env!("ZED_PKG_VERSION"),

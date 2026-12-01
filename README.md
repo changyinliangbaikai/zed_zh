@@ -1,9 +1,25 @@
+> [!IMPORTANT]
+> Remove this line to confirm you've reviewed this PR before submitting.
+
 # Zed
 
 [![Zed](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/zed-industries/zed/main/assets/badge/v0.json)](https://zed.dev)
 [![CI](https://github.com/zed-industries/zed/actions/workflows/run_tests.yml/badge.svg)](https://github.com/zed-industries/zed/actions/workflows/run_tests.yml)
 
 Welcome to Zed, a high-performance, multiplayer code editor from the creators of [Atom](https://github.com/atom/atom) and [Tree-sitter](https://github.com/tree-sitter/tree-sitter).
+
+This fork runs the desktop editor without built-in AI or Zed accounts. File editing,
+language servers, extensions, Git, the terminal, and SSH remote projects are available.
+Use a build from this repository to try this edition.
+
+### 界面语言
+
+此分支默认使用简体中文。可以在设置的「通用」页通过「界面语言」切换到 English，
+也可在用户设置文件中将 `ui_language` 设为 `"en"`。菜单会随设置更新，
+已打开的部分面板可能需要重新打开。设置键名和快捷键命令标识沿用上游格式。
+
+本地化实现和译文基于 [ReachForStar/zed-ZH_CN](https://github.com/ReachForStar/zed-ZH_CN)。
+两种语言的词条位于 `crates/zed_i18n/locales`。
 
 ---
 
@@ -17,6 +33,12 @@ Other platforms are not yet available:
 
 ### Developing Zed
 
+- For cloud development, open the branch in GitHub Codespaces or a Dev Containers host.
+  The container uses Ubuntu 24.04, installs `script/linux` dependencies, and reads
+  the pinned Rust toolchain from `rust-toolchain.toml`.
+- Run `cargo check --locked -p zed --bin zed` to check the desktop target.
+  For a Linux GUI smoke test, run `cargo run --locked -p zed --bin zed` on a
+  Linux desktop with Vulkan and a Wayland or X11 session.
 - [Building Zed for macOS](./docs/src/development/macos.md)
 - [Building Zed for Linux](./docs/src/development/linux.md)
 - [Building Zed for Windows](./docs/src/development/windows.md)
