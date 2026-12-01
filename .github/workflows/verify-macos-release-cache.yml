@@ -1,0 +1,124 @@
+name: Measure macOS release build cache
+'on':
+  push:
+    branches:
+    - codex/verify-macos-release-cache
+permissions:
+  contents: read
+env:
+  APP_NAME: Zed 中文版.app
+  DMG_NAME: Zed-ZH-macOS-arm64.dmg
+jobs:
+  cold:
+    if: github.repository == 'changyinliangbaikai/zed_zh'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      with:
+        persist-credentials: false
+    - name: Check the macOS toolchain and translation catalogs
+      id: toolchain
+      run: |
+        test "$(uname -m)" = arm64
+        sw_vers
+        xcodebuild -version
+        xcrun --sdk macosx --show-sdk-version
+        sdk_build=$(xcrun --sdk macosx --show-sdk-build-version)
+        printf 'sdk-build=%s\n' "$sdk_build" >> "$GITHUB_OUTPUT"
+        rustc --version
+        cmake --version
+        df -h .
+        test "$(cat crates/zed/RELEASE_CHANNEL)" = dev
+        python3 script/check-locales.py
+    - name: Restore compiled Rust dependencies
+      id: rust-cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        shared-key: macos-arm64-release
+        key: ${{ steps.toolchain.outputs.sdk-build }}-${{ hashFiles('.cargo/bundle-config.toml',
+          'script/bundle-mac', 'script/generate-licenses') }}
+        save-if: 'true'
+        prefix-key: macos-cache-validation-${{ github.run_id }}
+    - name: Confirm cold cache state
+      env:
+        CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+      run: test "$CACHE_HIT" = false
+    - name: Build the Apple Silicon disk image
+      id: bundle
+      run: |
+        ./script/bundle-mac -u -s aarch64-apple-darwin
+        git diff --exit-code -- Cargo.lock
+    - name: Verify the app bundle and open the editor
+      if: steps.bundle.outcome == 'success'
+      run: |
+        app="target/aarch64-apple-darwin/release/dmg/$APP_NAME"
+        codesign --verify --deep --strict "$app"
+        for binary in zed cli git; do
+          test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
+        done
+        "$app/Contents/MacOS/cli" --zed "$app" --version
+        bash script/check-macos-editor "$app"
+  warm:
+    if: github.repository == 'changyinliangbaikai/zed_zh'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      with:
+        persist-credentials: false
+    - name: Check the macOS toolchain and translation catalogs
+      id: toolchain
+      run: |
+        test "$(uname -m)" = arm64
+        sw_vers
+        xcodebuild -version
+        xcrun --sdk macosx --show-sdk-version
+        sdk_build=$(xcrun --sdk macosx --show-sdk-build-version)
+        printf 'sdk-build=%s\n' "$sdk_build" >> "$GITHUB_OUTPUT"
+        rustc --version
+        cmake --version
+        df -h .
+        test "$(cat crates/zed/RELEASE_CHANNEL)" = dev
+        python3 script/check-locales.py
+    - name: Restore compiled Rust dependencies
+      id: rust-cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        shared-key: macos-arm64-release
+        key: ${{ steps.toolchain.outputs.sdk-build }}-${{ hashFiles('.cargo/bundle-config.toml',
+          'script/bundle-mac', 'script/generate-licenses') }}
+        save-if: 'false'
+        prefix-key: macos-cache-validation-${{ github.run_id }}
+    - name: Confirm warm cache state
+      env:
+        CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+      run: test "$CACHE_HIT" = true
+    - name: Build the Apple Silicon disk image
+      id: bundle
+      run: |
+        ./script/bundle-mac -u -s aarch64-apple-darwin
+        git diff --exit-code -- Cargo.lock
+    - name: Verify the app bundle and open the editor
+      if: steps.bundle.outcome == 'success'
+      run: |
+        app="target/aarch64-apple-darwin/release/dmg/$APP_NAME"
+        codesign --verify --deep --strict "$app"
+        for binary in zed cli git; do
+          test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
+        done
+        "$app/Contents/MacOS/cli" --zed "$app" --version
+        bash script/check-macos-editor "$app"
+    needs: cold
