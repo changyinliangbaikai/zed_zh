@@ -145,7 +145,7 @@ impl SectionVisibility {
 
 struct SectionEntry {
     icon: IconName,
-    title: &'static str,
+    title: SharedString,
     action: &'static dyn Action,
     visibility_guard: SectionVisibility,
 }
@@ -154,7 +154,7 @@ impl SectionEntry {
     fn render(&self, button_index: usize, focus: &FocusHandle) -> Option<impl IntoElement> {
         self.visibility_guard.is_visible().then(|| {
             SectionButton::new(
-                self.title,
+                self.title.clone(),
                 self.icon,
                 self.action,
                 button_index,
@@ -164,66 +164,70 @@ impl SectionEntry {
     }
 }
 
-const CONTENT: (Section<4>, Section<3>) = (
-    Section {
-        title: "Get Started",
-        entries: [
-            SectionEntry {
-                icon: IconName::Plus,
-                title: "New File",
-                action: &NewFile,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::FolderOpen,
-                title: "Open Project",
-                action: &Open::DEFAULT,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::CloudDownload,
-                title: "Clone Repository",
-                action: &GitClone,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::ListCollapse,
-                title: "Open Command Palette",
-                action: &command_palette::Toggle,
-                visibility_guard: SectionVisibility::Always,
-            },
-        ],
-    },
-    Section {
-        title: "Configure",
-        entries: [
-            SectionEntry {
-                icon: IconName::Settings,
-                title: "Open Settings",
-                action: &OpenSettings,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::Keyboard,
-                title: "Customize Keymaps",
-                action: &OpenKeymap,
-                visibility_guard: SectionVisibility::Always,
-            },
-            SectionEntry {
-                icon: IconName::Blocks,
-                title: "Explore Extensions",
-                action: &Extensions {
-                    category_filter: None,
-                    id: None,
+fn welcome_sections() -> (Section<4>, Section<3>) {
+    static EXPLORE_EXTENSIONS: Extensions = Extensions {
+        category_filter: None,
+        id: None,
+    };
+
+    (
+        Section {
+            title: t!("workspace.welcome.get_started").into(),
+            entries: [
+                SectionEntry {
+                    icon: IconName::Plus,
+                    title: t!("workspace.welcome.new_file").into(),
+                    action: &NewFile,
+                    visibility_guard: SectionVisibility::Always,
                 },
-                visibility_guard: SectionVisibility::Always,
-            },
-        ],
-    },
-);
+                SectionEntry {
+                    icon: IconName::FolderOpen,
+                    title: t!("workspace.welcome.open_project").into(),
+                    action: &Open::DEFAULT,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::CloudDownload,
+                    title: t!("workspace.welcome.clone_repository").into(),
+                    action: &GitClone,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::ListCollapse,
+                    title: t!("workspace.welcome.open_command_palette").into(),
+                    action: &command_palette::Toggle,
+                    visibility_guard: SectionVisibility::Always,
+                },
+            ],
+        },
+        Section {
+            title: t!("workspace.welcome.configure").into(),
+            entries: [
+                SectionEntry {
+                    icon: IconName::Settings,
+                    title: t!("workspace.welcome.open_settings").into(),
+                    action: &OpenSettings,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::Keyboard,
+                    title: t!("workspace.welcome.customize_keymaps").into(),
+                    action: &OpenKeymap,
+                    visibility_guard: SectionVisibility::Always,
+                },
+                SectionEntry {
+                    icon: IconName::Blocks,
+                    title: t!("workspace.welcome.explore_extensions").into(),
+                    action: &EXPLORE_EXTENSIONS,
+                    visibility_guard: SectionVisibility::Always,
+                },
+            ],
+        },
+    )
+}
 
 struct Section<const COLS: usize> {
-    title: &'static str,
+    title: SharedString,
     entries: [SectionEntry; COLS],
 }
 
@@ -417,7 +421,7 @@ impl WelcomePage {
 
 impl Render for WelcomePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (first_section, second_section) = CONTENT;
+        let (first_section, second_section) = welcome_sections();
         let first_section_entries = first_section.entries.len();
         let mut next_tab_index = first_section_entries + second_section.entries.len();
 
@@ -452,9 +456,9 @@ impl Render for WelcomePage {
         };
 
         let welcome_label = if self.fallback_to_recent_projects {
-            "Welcome back to Zed"
+            t!("workspace.welcome.welcome_back")
         } else {
-            "Welcome to Zed"
+            t!("workspace.welcome.welcome_to_zed")
         };
 
         h_flex()
@@ -530,7 +534,7 @@ impl Item for WelcomePage {
     type Event = ItemEvent;
 
     fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        "Welcome".into()
+        t!("workspace.welcome.tab_title").into()
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {

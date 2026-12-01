@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir dist
           bash script/sign-macos-release "candidate/$APP_NAME" "dist/$DMG_NAME"
-      - name: Verify the signed download and title bar layout
+      - name: Verify the signed download and editor windows
         run: |
           hdiutil verify "dist/$DMG_NAME"
           mount_directory=$(mktemp -d)
@@ -112,6 +112,7 @@ jobs:
           mkdir installed
           ditto "$app" "installed/$APP_NAME"
           bash script/check-macos-editor "installed/$APP_NAME" "$RUNNER_TEMP/title-bar.png"
+          bash script/check-macos-editor "installed/$APP_NAME" "$RUNNER_TEMP/launchpad.png" launchpad
           cd dist
           shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
           cat "$DMG_NAME.sha256"
@@ -121,6 +122,14 @@ jobs:
         with:
           name: macos-title-bar
           path: ${{ runner.temp }}/title-bar.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save the Simplified Chinese launchpad screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-launchpad
+          path: ${{ runner.temp }}/launchpad.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the signed disk image
@@ -167,6 +176,8 @@ jobs:
           Zed 简体中文纯编辑器版，适用于 Apple Silicon Mac。默认界面语言为简体中文，可在「设置 → 通用 → 界面语言」切换到 English。桌面版移除了内置 AI、Zed 账号登录和云协作入口。
 
           下载 DMG，把 `Zed 中文版.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
+
+          启动页的欢迎语、开始使用和配置菜单已补齐简体中文翻译。
 
           标题栏恢复显示项目名，文件标签位于标题栏下方，避开 macOS 窗口按钮。顶部隐藏 Sign In。安装包采用 Developer ID 签名并通过 Apple 公证。
           EOF

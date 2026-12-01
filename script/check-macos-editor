@@ -4,20 +4,39 @@ set -euo pipefail
 
 app=$(cd "${1:?pass the app bundle to test}" && pwd -P)
 screenshot=${2:-}
+check=${3:-editor}
 workspace=$(mktemp -d "${RUNNER_TEMP:-/tmp}/zed-macos-smoke.XXXXXX")
-project="$workspace/LayoutProject"
-mkdir -p "$workspace/data/config" "$project"
-printf 'Editor startup verification\n' > "$project/layout-check.txt"
-printf '%s\n' '{"ui_language":"en","title_bar":{"show_sign_in":true},"session":{"trust_all_worktrees":true}}' > "$workspace/data/config/settings.json"
+mkdir -p "$workspace/data/config"
+case "$check" in
+    editor)
+        project="$workspace/LayoutProject"
+        mkdir -p "$project"
+        printf 'Editor startup verification\n' > "$project/layout-check.txt"
+        printf '%s\n' '{"ui_language":"en","title_bar":{"show_sign_in":true},"session":{"trust_all_worktrees":true}}' > "$workspace/data/config/settings.json"
+        ;;
+    launchpad)
+        test -n "$screenshot"
+        printf '%s\n' '{"ui_language":"zh-CN","restore_on_startup":"launchpad","on_new_window":"launchpad"}' > "$workspace/data/config/settings.json"
+        ;;
+    *)
+        echo "Unknown macOS editor check: $check" >&2
+        exit 2
+        ;;
+esac
 
-open -n -a "$app" --args --user-data-dir "$workspace/data" "$project" "$project/layout-check.txt"
-if swift - "$app" "$screenshot" <<'SWIFT'
+check_window() {
+    local capture=$1
+    shift
+    open -n -a "$app" --args --user-data-dir "$workspace/data" "$@" || return
+    swift - "$app" "$capture" "$check" <<'SWIFT'
 import AppKit
 import CoreGraphics
 import Foundation
 import Vision
 
-func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
+func recognizeText(
+    _ window: [String: Any], screenshot: String, languages: [String]
+) throws -> [(label: String, x: Double, y: Double)] {
     guard let number = window[kCGWindowNumber as String] as? Int,
           let bounds = window[kCGWindowBounds as String] as? [String: Double],
           let width = bounds["Width"], let height = bounds["Height"] else {
@@ -35,14 +54,17 @@ func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
 
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["en-US"]
+    request.recognitionLanguages = languages
     try VNImageRequestHandler(url: URL(fileURLWithPath: screenshot), options: [:]).perform([request])
-    let text = (request.results ?? []).compactMap { observation -> (label: String, x: Double, y: Double)? in
+    return (request.results ?? []).compactMap { observation -> (label: String, x: Double, y: Double)? in
         guard let label = observation.topCandidates(1).first?.string else { return nil }
         let key = label.lowercased().filter { $0.isLetter || $0.isNumber }
         return (key, Double(observation.boundingBox.minX) * width, Double(1 - observation.boundingBox.maxY) * height)
     }
+}
 
+func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
+    let text = try recognizeText(window, screenshot: screenshot, languages: ["en-US"])
     guard let project = text.filter({ $0.label.contains("layoutproject") && $0.x >= 70 && $0.y < 34 })
         .min(by: { $0.y < $1.y }) else {
         throw NSError(domain: "The top bar does not display the project beside the traffic lights", code: 1)
@@ -58,8 +80,25 @@ func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
     print("The project title is beside the traffic lights and above the file tabs. Sign In is hidden.")
 }
 
+func verifyLaunchpad(_ window: [String: Any], screenshot: String) throws {
+    let text = try recognizeText(window, screenshot: screenshot, languages: ["zh-Hans", "en-US"])
+    let expected = [
+        "欢迎回到zed", "开始使用", "新建文件", "打开项目", "克隆仓库", "打开命令面板",
+        "配置", "打开设置", "自定义键位映射", "浏览扩展",
+    ]
+    let missing = expected.filter { label in !text.contains { $0.label.contains(label) } }
+    guard missing.isEmpty else {
+        throw NSError(
+            domain: "Missing Simplified Chinese launchpad labels: \(missing.joined(separator: ", "))",
+            code: 1
+        )
+    }
+    print("The launchpad title, Get Started actions, and Configure actions are displayed in Simplified Chinese.")
+}
+
 let bundleURL = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
 let screenshot = CommandLine.arguments[2]
+let check = CommandLine.arguments[3]
 guard let bundleID = Bundle(url: bundleURL)?.bundleIdentifier else {
     fputs("Could not read the editor bundle identifier.\n", stderr)
     exit(1)
@@ -91,15 +130,27 @@ while Date() < deadline {
             if Date().timeIntervalSince(openedAt) >= 5 {
                 if !screenshot.isEmpty {
                     do {
-                        try verifyTitleBar(visibleWindow, screenshot: screenshot)
+                        if check == "launchpad" {
+                            try verifyLaunchpad(visibleWindow, screenshot: screenshot)
+                        } else {
+                            try verifyTitleBar(visibleWindow, screenshot: screenshot)
+                        }
                     } catch {
-                        fputs("Title bar verification failed: \(error)\n", stderr)
+                        fputs("Editor window verification failed: \(error)\n", stderr)
                         editor.terminate()
                         exit(1)
                     }
                 }
                 print("The editor opened a visible window and stayed running.")
                 editor.terminate()
+                let quitDeadline = Date().addingTimeInterval(10)
+                while !editor.isTerminated && Date() < quitDeadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                }
+                if !editor.isTerminated {
+                    fputs("The editor did not quit after the startup check.\n", stderr)
+                    exit(1)
+                }
                 exit(0)
             }
         } else {
@@ -113,7 +164,14 @@ editor?.terminate()
 fputs("The editor did not open a visible window within 60 seconds.\n", stderr)
 exit(1)
 SWIFT
-then
+}
+
+if [[ "$check" == launchpad ]]; then
+    # The first launch records onboarding in the isolated profile.
+    if check_window "" && check_window "$screenshot"; then
+        exit 0
+    fi
+elif check_window "$screenshot" "$project" "$project/layout-check.txt"; then
     exit 0
 fi
 
