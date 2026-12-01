@@ -8,7 +8,7 @@ workspace=$(mktemp -d "${RUNNER_TEMP:-/tmp}/zed-macos-smoke.XXXXXX")
 project="$workspace/LayoutProject"
 mkdir -p "$workspace/data/config" "$project"
 printf 'Editor startup verification\n' > "$project/layout-check.txt"
-printf '%s\n' '{"ui_language":"en","title_bar":{"show_sign_in":true}}' > "$workspace/data/config/settings.json"
+printf '%s\n' '{"ui_language":"en","title_bar":{"show_sign_in":true},"session":{"trust_all_worktrees":true}}' > "$workspace/data/config/settings.json"
 
 open -n -a "$app" --args --user-data-dir "$workspace/data" "$project" "$project/layout-check.txt"
 if swift - "$app" "$screenshot" <<'SWIFT'
@@ -54,6 +54,7 @@ func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
     guard !text.contains(where: { $0.y < 34 && $0.label.contains("signin") }) else {
         throw NSError(domain: "The title bar contains a sign-in control", code: 1)
     }
+    print("Project title at x=\(Int(project.x)), y=\(Int(project.y)). File tab at y=\(Int(tab.y)).")
     print("The project title is beside the traffic lights and above the file tabs. Sign In is hidden.")
 }
 
