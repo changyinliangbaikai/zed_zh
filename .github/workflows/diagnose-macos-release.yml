@@ -1,4 +1,4 @@
-name: Check the previous macOS title bar
+name: Cancel the superseded title bar build
 
 on:
   push:
@@ -6,43 +6,21 @@ on:
       - codex/macos-release-diagnosis
 
 permissions:
-  contents: read
+  actions: write
 
 jobs:
-  compare:
-    runs-on: macos-26
-    timeout-minutes: 9
+  cancel-superseded-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
-        with:
-          persist-credentials: false
-      - name: Capture the previous release window
-        shell: bash
+      - name: Cancel the older release run
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          baseline=$(mktemp -d "$RUNNER_TEMP/zed-titlebar-baseline.XXXXXX")
-          mkdir "$baseline/image"
-          dmg="$baseline/baseline.dmg"
-          curl --fail --location --retry 3 --output "$dmg" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/zed-zh-v1.32.0-r2/Zed-ZH-macOS-arm64.dmg"
-          printf '%s  %s\n' 82f39de475e473d5c1d643210eb6bbb6d081e15bbf1bb186f8fdc4718d79c7c4 "$dmg" | shasum -a 256 --check -
-          hdiutil attach -readonly -nobrowse -mountpoint "$baseline/image" "$dmg"
-          trap 'hdiutil detach "$baseline/image" >/dev/null' EXIT
-          app="$baseline/Zed 中文版.app"
-          ditto "$baseline/image/Zed 中文版.app" "$app"
-          log="$baseline/layout-check.log"
-          if bash script/check-macos-editor "$app" "$RUNNER_TEMP/title-bar-before.png" > "$log" 2>&1; then
-            cat "$log"
-            echo 'Expected the previous release to fail the title bar layout check.' >&2
-            exit 1
+          target="/repos/$GITHUB_REPOSITORY/actions/runs/46569022427"
+          actual=$(gh api "$target" --jq '.head_sha + " " + .head_branch')
+          test "$actual" = "0658ad92ed894369b2e968eb134fa9d14c1952f9 release/zed-zh-v1.32.0-r3"
+          if [[ "$(gh api "$target" --jq .status)" != completed ]]; then
+            gh api --method POST "$target/cancel"
           fi
-          cat "$log"
-          test -s "$RUNNER_TEMP/title-bar-before.png"
-          grep -E 'The top bar does not display the project|The file tab is not below the project title' "$log"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
-        with:
-          name: previous-macos-title-bar
-          path: ${{ runner.temp }}/title-bar-before.png
-          if-no-files-found: ignore
-          retention-days: 7
