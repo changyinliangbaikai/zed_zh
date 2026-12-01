@@ -1,4 +1,4 @@
-name: Notarize and publish the verified macOS build
+name: Check the previous macOS title bar
 
 on:
   push:
@@ -8,119 +8,41 @@ on:
 permissions:
   contents: read
 
-env:
-  APP_NAME: Zed 中文版.app
-  DMG_NAME: Zed-ZH-macOS-arm64.dmg
-  RELEASE_TAG: zed-zh-v1.32.0-r2
-  RELEASE_SOURCE: e9016377e8d76acdaf38b35471a3ee58b698ece2
-  CANDIDATE_DIGEST: 'sha256:24ba6202cefb08cfcaada76ad54db3528ae468eece0e5c87cfb62064aacedbbf'
-
 jobs:
-  sign:
-    permissions:
-      actions: read
-      contents: read
+  compare:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
-          ref: 338812b8e5dd5857bed466dc532a824b7a5efe63
           persist-credentials: false
-      - name: Check the verified build artifact provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          artifact=$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/15356004150" \
-            --jq '.workflow_run.head_sha + " " + .digest')
-          test "$artifact" = "$RELEASE_SOURCE $CANDIDATE_DIGEST"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          artifact-ids: '15356004150'
-          github-token: ${{ github.token }}
-          run-id: '46367857560'
-          path: candidate/
-      - name: Extract the verified app
-        run: |
-          cd candidate
-          shasum -a 256 --check zed-macos-app.zip.sha256
-          ditto -x -k zed-macos-app.zip .
-          codesign --verify --deep --strict "$APP_NAME"
-      - name: Sign and notarize the disk image
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_NOTARIZATION_KEY: ${{ secrets.APPLE_NOTARIZATION_KEY }}
-          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
-          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
-        run: |
-          mkdir dist
-          bash script/sign-macos-release "candidate/$APP_NAME" "dist/$DMG_NAME"
-      - name: Verify the signed download and open the editor
-        run: |
-          hdiutil verify "dist/$DMG_NAME"
-          mount_directory=$(mktemp -d)
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount_directory" "dist/$DMG_NAME"
-          trap 'hdiutil detach "$mount_directory" && rmdir "$mount_directory"' EXIT
-          test "$(readlink "$mount_directory/Applications")" = /Applications
-          app="$mount_directory/$APP_NAME"
-          codesign --verify --deep --strict "$app"
-          spctl --assess --type execute --verbose=2 "$app"
-          mkdir installed
-          ditto "$app" "installed/$APP_NAME"
-          bash script/check-macos-editor "installed/$APP_NAME"
-          cd dist
-          shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
-          cat "$DMG_NAME.sha256"
-      - name: Upload the signed disk image
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: zed-zh-macos-arm64
-          path: dist/
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-
-  publish:
-    runs-on: ubuntu-24.04
-    needs: sign
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: zed-zh-macos-arm64
-          path: dist/
-      - name: Publish the macOS pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Capture the previous release window
+        shell: bash
         run: |
           set -euo pipefail
-          release_tag=$RELEASE_TAG
-          if [[ ! "$release_tag" =~ ^zed-zh-v[0-9]+\.[0-9]+\.[0-9]+(-r[0-9]+)?$ ]]; then
-            echo "Invalid release tag: $release_tag" >&2
+          baseline=$(mktemp -d "$RUNNER_TEMP/zed-titlebar-baseline.XXXXXX")
+          mkdir "$baseline/image"
+          dmg="$baseline/baseline.dmg"
+          curl --fail --location --retry 3 --output "$dmg" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/zed-zh-v1.32.0-r2/Zed-ZH-macOS-arm64.dmg"
+          printf '%s  %s\n' 82f39de475e473d5c1d643210eb6bbb6d081e15bbf1bb186f8fdc4718d79c7c4 "$dmg" | shasum -a 256 --check -
+          hdiutil attach -readonly -nobrowse -mountpoint "$baseline/image" "$dmg"
+          trap 'hdiutil detach "$baseline/image" >/dev/null' EXIT
+          app="$baseline/Zed 中文版.app"
+          ditto "$baseline/image/Zed 中文版.app" "$app"
+          log="$baseline/layout-check.log"
+          if bash script/check-macos-editor "$app" "$RUNNER_TEMP/title-bar-before.png" > "$log" 2>&1; then
+            cat "$log"
+            echo 'Expected the previous release to fail the title bar layout check.' >&2
             exit 1
           fi
-          existing_commit=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
-            "refs/tags/$release_tag" | cut -f1)
-          if [[ -n "$existing_commit" && "$existing_commit" != "$RELEASE_SOURCE" ]]; then
-            echo "The release tag already identifies a different commit." >&2
-            exit 1
-          fi
-
-          cd dist
-          sha256sum --check "$DMG_NAME.sha256"
-          cat > release-notes.md <<'EOF'
-          Zed 简体中文纯编辑器版，适用于 Apple Silicon Mac。默认界面语言为简体中文，可在「设置 → 通用 → 界面语言」切换到 English。桌面版移除了内置 AI、Zed 账号登录和云协作入口。
-
-          下载 DMG，把 `Zed 中文版.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
-
-          修复了纯编辑器启动时的秒退，使用彩色应用图标。安装包采用 Developer ID 签名并通过 Apple 公证。
-          EOF
-          gh release create "$release_tag" "$DMG_NAME" "$DMG_NAME.sha256" \
-            --target "$RELEASE_SOURCE" \
-            --title "Zed 中文版 ${release_tag#zed-zh-v} · macOS Apple Silicon" \
-            --notes-file release-notes.md \
-            --prerelease
+          cat "$log"
+          test -s "$RUNNER_TEMP/title-bar-before.png"
+          grep -E 'The top bar does not display the project|The file tab is not below the project title' "$log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: previous-macos-title-bar
+          path: ${{ runner.temp }}/title-bar-before.png
+          if-no-files-found: ignore
+          retention-days: 7
