@@ -1,26 +1,47 @@
-name: Cancel the superseded title bar build
+name: Reproduce missing launchpad translations in r3
 
 on:
   push:
-    branches:
-      - codex/macos-release-diagnosis
+    branches: [codex/macos-release-diagnosis]
 
 permissions:
-  actions: write
+  contents: read
 
 jobs:
-  cancel-superseded-build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  verify-baseline:
+    runs-on: macos-26
+    timeout-minutes: 10
     steps:
-      - name: Cancel the older release run
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: 0ef460f016d18002b9cbacc072811267ddd385f8
+          persist-credentials: false
+      - name: Download the published r3 app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          target="/repos/$GITHUB_REPOSITORY/actions/runs/46569022427"
-          actual=$(gh api "$target" --jq '.head_sha + " " + .head_branch')
-          test "$actual" = "0658ad92ed894369b2e968eb134fa9d14c1952f9 release/zed-zh-v1.32.0-r3"
-          if [[ "$(gh api "$target" --jq .status)" != completed ]]; then
-            gh api --method POST "$target/cancel"
+          gh release download zed-zh-v1.32.0-r3 --pattern 'Zed-ZH-macOS-arm64.dmg*' --dir baseline
+          cd baseline
+          shasum -a 256 --check Zed-ZH-macOS-arm64.dmg.sha256
+          mount_directory=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_directory" Zed-ZH-macOS-arm64.dmg
+          trap 'hdiutil detach "$mount_directory" && rmdir "$mount_directory"' EXIT
+          ditto "$mount_directory/Zed 中文版.app" "Zed 中文版.app"
+      - name: Confirm the missing Chinese labels are detected
+        run: |
+          if bash script/check-macos-editor 'baseline/Zed 中文版.app' "$RUNNER_TEMP/r3-launchpad.png" launchpad > "$RUNNER_TEMP/r3-launchpad.log" 2>&1; then
+            cat "$RUNNER_TEMP/r3-launchpad.log"
+            echo 'The released r3 app unexpectedly passed the launchpad localisation check.'
+            exit 1
           fi
+          cat "$RUNNER_TEMP/r3-launchpad.log"
+          test -s "$RUNNER_TEMP/r3-launchpad.png"
+          grep -F 'Missing Simplified Chinese launchpad labels' "$RUNNER_TEMP/r3-launchpad.log"
+      - name: Save the r3 launchpad screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: r3-launchpad
+          path: ${{ runner.temp }}/r3-launchpad.png
+          if-no-files-found: ignore
+          retention-days: 7
