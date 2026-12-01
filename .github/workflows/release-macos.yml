@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir dist
           bash script/sign-macos-release "candidate/$APP_NAME" "dist/$DMG_NAME"
-      - name: Verify the signed download and open the editor
+      - name: Verify the signed download and title bar layout
         run: |
           hdiutil verify "dist/$DMG_NAME"
           mount_directory=$(mktemp -d)
@@ -111,10 +111,18 @@ jobs:
           spctl --assess --type execute --verbose=2 "$app"
           mkdir installed
           ditto "$app" "installed/$APP_NAME"
-          bash script/check-macos-editor "installed/$APP_NAME"
+          bash script/check-macos-editor "installed/$APP_NAME" "$RUNNER_TEMP/title-bar.png"
           cd dist
           shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
           cat "$DMG_NAME.sha256"
+      - name: Save the title bar verification screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-title-bar
+          path: ${{ runner.temp }}/title-bar.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload the signed disk image
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -160,7 +168,7 @@ jobs:
 
           下载 DMG，把 `Zed 中文版.app` 拖到「应用程序」。安装包附有 SHA-256 校验文件。
 
-          修复了纯编辑器启动时的秒退，使用彩色应用图标。安装包采用 Developer ID 签名并通过 Apple 公证。
+          标题栏恢复显示项目名，文件标签位于标题栏下方，避开 macOS 窗口按钮。顶部隐藏 Sign In。安装包采用 Developer ID 签名并通过 Apple 公证。
           EOF
           gh release create "$release_tag" "$DMG_NAME" "$DMG_NAME.sha256" \
             --target "$GITHUB_SHA" \

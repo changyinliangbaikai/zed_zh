@@ -3,17 +3,62 @@
 set -euo pipefail
 
 app=$(cd "${1:?pass the app bundle to test}" && pwd -P)
+screenshot=${2:-}
 workspace=$(mktemp -d "${RUNNER_TEMP:-/tmp}/zed-macos-smoke.XXXXXX")
-mkdir "$workspace/data"
-printf 'Editor startup verification\n' > "$workspace/check.txt"
+project="$workspace/LayoutProject"
+mkdir -p "$workspace/data/config" "$project"
+printf 'Editor startup verification\n' > "$project/layout-check.txt"
+printf '%s\n' '{"ui_language":"en","title_bar":{"show_sign_in":true}}' > "$workspace/data/config/settings.json"
 
-open -n -a "$app" --args --user-data-dir "$workspace/data" "$workspace/check.txt"
-if swift - "$app" <<'SWIFT'
+open -n -a "$app" --args --user-data-dir "$workspace/data" "$project" "$project/layout-check.txt"
+if swift - "$app" "$screenshot" <<'SWIFT'
 import AppKit
 import CoreGraphics
 import Foundation
+import Vision
+
+func verifyTitleBar(_ window: [String: Any], screenshot: String) throws {
+    guard let number = window[kCGWindowNumber as String] as? Int,
+          let bounds = window[kCGWindowBounds as String] as? [String: Double],
+          let width = bounds["Width"], let height = bounds["Height"] else {
+        throw NSError(domain: "Could not read the editor window bounds", code: 1)
+    }
+
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", String(number), screenshot]
+    try capture.run()
+    capture.waitUntilExit()
+    guard capture.terminationStatus == 0 else {
+        throw NSError(domain: "Could not capture the editor window", code: 1)
+    }
+
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["en-US"]
+    try VNImageRequestHandler(url: URL(fileURLWithPath: screenshot), options: [:]).perform([request])
+    let text = (request.results ?? []).compactMap { observation -> (label: String, x: Double, y: Double)? in
+        guard let label = observation.topCandidates(1).first?.string else { return nil }
+        let key = label.lowercased().filter { $0.isLetter || $0.isNumber }
+        return (key, Double(observation.boundingBox.minX) * width, Double(1 - observation.boundingBox.maxY) * height)
+    }
+
+    guard let project = text.filter({ $0.label.contains("layoutproject") && $0.x >= 70 && $0.y < 34 })
+        .min(by: { $0.y < $1.y }) else {
+        throw NSError(domain: "The top bar does not display the project beside the traffic lights", code: 1)
+    }
+    guard let tab = text.filter({ $0.label.contains("layoutchecktxt") }).min(by: { $0.y < $1.y }),
+          tab.y >= project.y + 16 else {
+        throw NSError(domain: "The file tab is not below the project title", code: 1)
+    }
+    guard !text.contains(where: { $0.y < 34 && $0.label.contains("signin") }) else {
+        throw NSError(domain: "The title bar contains a sign-in control", code: 1)
+    }
+    print("The project title is beside the traffic lights and above the file tabs. Sign In is hidden.")
+}
 
 let bundleURL = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+let screenshot = CommandLine.arguments[2]
 guard let bundleID = Bundle(url: bundleURL)?.bundleIdentifier else {
     fputs("Could not read the editor bundle identifier.\n", stderr)
     exit(1)
@@ -35,14 +80,23 @@ while Date() < deadline {
         }
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
             as? [[String: Any]] ?? []
-        let isWindowVisible = windows.contains {
+        let visibleWindow = windows.first {
             ($0[kCGWindowOwnerPID as String] as? Int) == Int(editor.processIdentifier)
                 && ($0[kCGWindowLayer as String] as? Int) == 0
         }
-        if isWindowVisible {
+        if let visibleWindow {
             let openedAt = windowOpenedAt ?? Date()
             windowOpenedAt = openedAt
             if Date().timeIntervalSince(openedAt) >= 5 {
+                if !screenshot.isEmpty {
+                    do {
+                        try verifyTitleBar(visibleWindow, screenshot: screenshot)
+                    } catch {
+                        fputs("Title bar verification failed: \(error)\n", stderr)
+                        editor.terminate()
+                        exit(1)
+                    }
+                }
                 print("The editor opened a visible window and stayed running.")
                 editor.terminate()
                 exit(0)
