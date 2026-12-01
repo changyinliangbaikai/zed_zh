@@ -3,7 +3,9 @@ name: Publish Zed Zh for macOS
 on:
   push:
     branches:
+      - main
       - 'release/zed-zh-v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +20,9 @@ env:
 
 jobs:
   build:
-    if: github.repository == 'changyinliangbaikai/zed_zh'
+    if: >-
+      github.repository == 'changyinliangbaikai/zed_zh' &&
+      (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: macos-26
     timeout-minutes: 120
     env:
@@ -32,21 +36,35 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the macOS toolchain and translation catalogs
+        id: toolchain
         run: |
           test "$(uname -m)" = arm64
           sw_vers
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
+          sdk_build=$(xcrun --sdk macosx --show-sdk-build-version)
+          printf 'sdk-build=%s\n' "$sdk_build" >> "$GITHUB_OUTPUT"
           rustc --version
           cmake --version
           df -h .
           test "$(cat crates/zed/RELEASE_CHANNEL)" = dev
           python3 script/check-locales.py
+      - name: Restore compiled Rust dependencies
+        id: rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-arm64-release
+          key: ${{ steps.toolchain.outputs.sdk-build }}-${{ hashFiles('.cargo/bundle-config.toml', 'script/bundle-mac', 'script/generate-licenses') }}
+          # The default branch's cache is visible from every versioned release branch.
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
       - name: Build the Apple Silicon disk image
+        id: bundle
+        if: startsWith(github.ref, 'refs/heads/release/zed-zh-v') || steps.rust-cache.outputs.cache-hit != 'true'
         run: |
-          ./script/bundle-mac -u aarch64-apple-darwin
+          ./script/bundle-mac -u -s aarch64-apple-darwin
           git diff --exit-code -- Cargo.lock
       - name: Verify the app bundle and open the editor
+        if: steps.bundle.outcome == 'success'
         run: |
           app="target/aarch64-apple-darwin/release/dmg/$APP_NAME"
           codesign --verify --deep --strict "$app"
@@ -56,6 +74,7 @@ jobs:
           "$app/Contents/MacOS/cli" --zed "$app" --version
           bash script/check-macos-editor "$app"
       - name: Archive the verified application
+        if: startsWith(github.ref, 'refs/heads/release/zed-zh-v')
         run: |
           mkdir candidate
           ditto -c -k --sequesterRsrc --keepParent \
@@ -63,6 +82,7 @@ jobs:
           cd candidate
           shasum -a 256 zed-macos-app.zip > zed-macos-app.zip.sha256
       - name: Save the verified bundle for signing
+        if: startsWith(github.ref, 'refs/heads/release/zed-zh-v')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: zed-zh-macos-app
@@ -72,6 +92,7 @@ jobs:
           if-no-files-found: error
 
   sign:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/zed-zh-v')
     needs: build
     runs-on: macos-26
     timeout-minutes: 45
