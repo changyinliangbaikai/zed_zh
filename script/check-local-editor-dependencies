@@ -7,11 +7,11 @@ desktop_dependencies=$(cargo tree --locked -p zed -p cli --target "$target" \
     --edges normal,build --prefix none --format '{p} [{f}]')
 
 if ! printf '%s\n' "$desktop_dependencies" | awk '
-    $1 ~ /^(acp_tools|acp_thread|agent|agent_.*|agent-client-protocol.*|anthropic|aws-sdk-bedrockruntime|call|channel|collab|collab_ui|context_server|copilot.*|dev_container|edit_prediction|edit_prediction_ui|language_model|language_model_selector|language_models|livekit.*|ollama|open_ai|prompt_store|remote_connection|remote_server|web_search(_providers)?|webrtc-sys)$/ {
+    $1 ~ /^(acp_tools|acp_thread|agent|agent_.*|agent-client-protocol.*|anthropic|aws-sdk-bedrockruntime|bedrock|call|channel|codestral|collab|collab_ui|context_server|copilot.*|deepseek|dev_container|edit_prediction|edit_prediction_ui|google_ai|language_model|language_model_selector|language_models|livekit.*|mistral|ollama|open_ai|open_router|prompt_store|remote_connection|remote_server|web_search(_providers)?|webrtc-sys|zeta_prompt)$/ {
         print
         failed = 1
     }
-    $1 == "remote" && $0 ~ /[\[,](full|build-remote-server-binary|test-support)[,\]]/ {
+    $1 == "remote" && $0 ~ /(\[|,)(full|build-remote-server-binary|test-support)(,|\])/ {
         print
         failed = 1
     }

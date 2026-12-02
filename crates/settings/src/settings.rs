@@ -175,7 +175,11 @@ pub fn is_action_disabled_in_local_editor(action: &str, cx: &App) -> bool {
         | "zed_predict_onboarding" | "zeta" => true,
         "editor" | "dev" => name.contains("EditPrediction"),
         "onboarding" => matches!(name, "SignIn" | "OpenAccount"),
-        "projects" => matches!(name, "OpenRemote" | "OpenDevContainer" | "OpenWsl" | "OpenFolderInWsl"),
+        "projects" => matches!(
+            name,
+            "OpenRemote" | "OpenDevContainer" | "OpenWsl" | "OpenFolderInWsl"
+        ),
+        "git" => name == "GenerateCommitMessage",
         "workspace" => matches!(
             name,
             "FollowNextCollaborator" | "Unfollow" | "ToggleEditPrediction" | "UseAgenticLayout"

@@ -450,8 +450,8 @@ impl WslRemoteConnection {
     }
 }
 
-#[async_trait(?Send)]
 #[cfg(any(test, feature = "full"))]
+#[async_trait(?Send)]
 impl RemoteConnection for WslRemoteConnection {
     fn start_proxy(
         &self,
@@ -748,6 +748,7 @@ impl WslConnectionOptions {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 async fn windows_path_to_wsl_path_impl(
     options: &WslConnectionOptions,
     source: &Path,
@@ -828,7 +829,6 @@ fn wsl_command_impl(
 }
 
 #[cfg(test)]
-#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
 

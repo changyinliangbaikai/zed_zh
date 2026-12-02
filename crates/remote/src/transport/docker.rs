@@ -744,8 +744,8 @@ impl DockerExecConnection {
     }
 }
 
-#[async_trait(?Send)]
 #[cfg(any(test, feature = "full"))]
+#[async_trait(?Send)]
 impl RemoteConnection for DockerExecConnection {
     fn has_wsl_interop(&self) -> bool {
         false
@@ -1101,7 +1101,6 @@ fn redact_environment(assignment: &str) -> String {
 }
 
 #[cfg(test)]
-#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
     #[cfg(unix)]

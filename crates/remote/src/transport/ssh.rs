@@ -436,8 +436,8 @@ impl AsMut<Child> for MasterProcess {
     }
 }
 
-#[async_trait(?Send)]
 #[cfg(any(test, feature = "full"))]
+#[async_trait(?Send)]
 impl RemoteConnection for SshRemoteConnection {
     async fn kill(&self) -> Result<()> {
         self.killed.store(true, Ordering::Release);
@@ -2354,7 +2354,6 @@ fn build_command_windows(
 }
 
 #[cfg(test)]
-#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
 
