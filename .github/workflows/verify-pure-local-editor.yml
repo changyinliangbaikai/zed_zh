@@ -1,0 +1,49 @@
+name: Verify the pure local editor
+
+on:
+  push:
+    branches: [codex/verify-pure-local-editor]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-pure-local-editor
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Check the translation catalogs
+        run: python3 script/check-locales.py
+      - name: Select the Rust toolchain
+        run: rustc --version
+      - name: Restore the Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: pure-local-editor-linux
+          cache-on-failure: true
+      - name: Inspect desktop dependencies
+        run: |
+          cargo tree --locked -p zed -p cli --target x86_64-unknown-linux-gnu \
+            --edges normal,build --prefix none --format '{p}' > "$RUNNER_TEMP/desktop-dependencies.txt"
+          awk '/^(remote|agent|language_model|context_server|copilot|edit_prediction|bedrock|aws-sdk-bedrock|anthropic|ollama|open_ai|livekit)/ {print}' \
+            "$RUNNER_TEMP/desktop-dependencies.txt" | sort -u
+      - name: Install Linux build dependencies
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' |
+            sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
+          ./script/linux
+      - name: Check the local editor
+        run: cargo check --locked -p zed -p cli
