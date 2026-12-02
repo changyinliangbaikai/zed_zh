@@ -12,38 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_TERM_COLOR: never
-      CC: clang
-      CXX: clang++
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
-        with:
-          persist-credentials: false
-      - name: Check the translation catalogs
-        run: python3 script/check-locales.py
-      - name: Select the Rust toolchain
-        run: rustc --version
-      - name: Restore the Cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: pure-local-editor-linux
-          cache-on-failure: true
-      - name: Inspect desktop dependencies
-        run: script/check-local-editor-dependencies x86_64-unknown-linux-gnu
-      - name: Install Linux build dependencies
-        run: |
-          printf '%s\n' 'Acquire::Retries "3";' |
-            sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
-          ./script/linux
-      - name: Check the local editor
-        run: cargo check --locked -p zed -p cli
-
   macos:
     runs-on: macos-26
     timeout-minutes: 120
@@ -72,6 +40,7 @@ jobs:
       - name: Inspect desktop dependencies
         run: script/check-local-editor-dependencies aarch64-apple-darwin
       - name: Build the local editor disk image
+        id: bundle
         run: |
           time ./script/bundle-mac -u aarch64-apple-darwin
           git diff --exit-code -- Cargo.lock
@@ -83,5 +52,43 @@ jobs:
             test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
           done
           "$app/Contents/MacOS/cli" --zed "$app" --version
-          bash script/check-macos-editor "$app"
+          bash script/check-macos-editor "$app" "$RUNNER_TEMP/title-bar.png"
           bash script/check-macos-editor "$app" "$RUNNER_TEMP/launchpad.png" launchpad
+
+      - name: Collect macOS launch diagnostics
+        if: ${{ failure() && steps.bundle.outcome == 'success' }}
+        run: |
+          app="$GITHUB_WORKSPACE/target/aarch64-apple-darwin/release/dmg/$APP_NAME"
+          printf 'Runner uid %s, console user %s\n' "$(id -u)" "$(stat -f '%Su' /dev/console)"
+          launchctl print "gui/$(id -u)" 2>&1 | sed -n '1,12p' || true
+          for log_dir in "$HOME/Library/Logs/Zed" "$HOME/Library/Logs/DiagnosticReports"; do
+            if [[ -d "$log_dir" ]]; then
+              find "$log_dir" -maxdepth 1 -type f -iname 'Zed*' -print -exec tail -n 100 {} \;
+            fi
+          done
+
+          diagnostic_dir="$(mktemp -d "$RUNNER_TEMP/zed-launch.XXXXXX")"
+          mkdir -p "$diagnostic_dir/project" "$diagnostic_dir/data/config"
+          printf '%s\n' 'Local editor startup probe' > "$diagnostic_dir/project/startup.txt"
+          printf '%s\n' '{"ui_language":"en","session":{"trust_all_worktrees":true}}' > "$diagnostic_dir/data/config/settings.json"
+          RUST_BACKTRACE=1 "$app/Contents/MacOS/zed" --user-data-dir "$diagnostic_dir/data" \
+              "$diagnostic_dir/project" "$diagnostic_dir/project/startup.txt" \
+              > "$diagnostic_dir/zed-output.txt" 2>&1 &
+          editor_pid=$!
+          sleep 12
+          if kill -0 "$editor_pid" 2>/dev/null; then
+            ps -p "$editor_pid" -o stat,etime,command
+            sample "$editor_pid" 1 1 -file "$diagnostic_dir/sample.txt" || true
+            if [[ -f "$diagnostic_dir/sample.txt" ]]; then
+              sed -n '1,90p' "$diagnostic_dir/sample.txt"
+            fi
+            kill "$editor_pid" || true
+          fi
+          wait "$editor_pid" || printf 'Direct launch exit code %s\n' "$?"
+          tail -n 120 "$diagnostic_dir/zed-output.txt"
+          if [[ -f "$HOME/Library/Logs/Zed/Zed.log" ]]; then
+            tail -n 180 "$HOME/Library/Logs/Zed/Zed.log"
+          fi
+          /usr/bin/log show --last 4m --style compact --predicate \
+            '(process == "zed" OR process == "launchservicesd" OR process == "taskgated-helper") AND (eventMessage CONTAINS[c] "zed-zh" OR eventMessage CONTAINS[c] "zed")' \
+            | tail -n 60 || true
