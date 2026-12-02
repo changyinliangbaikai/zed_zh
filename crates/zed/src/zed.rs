@@ -6572,6 +6572,7 @@ mod tests {
             gpui_tokio::init(cx);
             AppState::set_global(app_state.clone(), cx);
             theme_settings::init(theme::LoadThemes::JustBase, cx);
+            #[cfg(feature = "full")]
             audio::init(cx);
             #[cfg(feature = "full")]
             channel::init(&app_state.client, app_state.user_store.clone(), cx);

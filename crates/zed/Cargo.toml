@@ -12,6 +12,7 @@ workspace = true
 
 [features]
 full = [
+    "dep:audio",
     "cli/full",
     "extension_host/full",
     "file_finder/full",
@@ -117,7 +118,7 @@ agent_ui = { workspace = true, features = ["audio"], optional = true }
 anyhow.workspace = true
 askpass.workspace = true
 assets.workspace = true
-audio.workspace = true
+audio = { workspace = true, optional = true }
 auto_update.workspace = true
 auto_update_ui.workspace = true
 breadcrumbs.workspace = true
