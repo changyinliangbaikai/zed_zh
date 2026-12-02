@@ -8,10 +8,44 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-pure-local-editor
+  group: verify-pure-local-editor-keymap-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Check the translation catalogs
+        run: python3 script/check-locales.py
+      - name: Select the Rust toolchain
+        run: rustc --version
+      - name: Restore the Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: pure-local-editor-linux
+          cache-on-failure: true
+      - name: Inspect desktop dependencies
+        run: script/check-local-editor-dependencies x86_64-unknown-linux-gnu
+      - name: Install Linux build dependencies
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' |
+            sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
+          ./script/linux
+      - name: Check the local editor
+        run: cargo check --locked -p zed -p cli
+      - name: Test local keymap compatibility
+        run: cargo test --locked -p settings --lib test_local_editor_keymap_skips_compiled_out_actions
+
   macos:
     runs-on: macos-26
     timeout-minutes: 120

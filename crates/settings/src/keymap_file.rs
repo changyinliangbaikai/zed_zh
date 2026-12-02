@@ -309,6 +309,9 @@ impl KeymapFile {
 
             if let Some(unbind) = unbind {
                 for (keystrokes, action) in unbind {
+                    if Self::is_action_disabled_in_local_editor(&action.0, cx) {
+                        continue;
+                    }
                     let result = Self::load_unbinding(
                         keystrokes,
                         action,
@@ -341,6 +344,9 @@ impl KeymapFile {
 
             if let Some(bindings) = bindings {
                 for (keystrokes, action) in bindings {
+                    if Self::is_action_disabled_in_local_editor(&action.0, cx) {
+                        continue;
+                    }
                     let result = Self::load_keybinding(
                         keystrokes,
                         action,
@@ -399,6 +405,13 @@ impl KeymapFile {
                 error_message: MarkdownString(error_message),
             }
         }
+    }
+
+    fn is_action_disabled_in_local_editor(action: &Value, cx: &App) -> bool {
+        Self::parse_action_value(action)
+            .ok()
+            .flatten()
+            .is_some_and(|(name, _)| crate::is_action_disabled_in_local_editor(name, cx))
     }
 
     fn load_keybinding(
@@ -1603,6 +1616,34 @@ mod tests {
                   "
         };
         KeymapFile::parse(json).unwrap();
+    }
+
+    #[gpui::test]
+    fn test_local_editor_keymap_skips_compiled_out_actions(cx: &mut App) {
+        crate::init_local_editor(cx);
+        let key_bindings = match KeymapFile::load(
+            indoc::indoc! {r#"
+                [
+                    {
+                        "unbind": {
+                            "ctrl-a": "agent::ToggleModelSelector"
+                        },
+                        "bindings": {
+                            "ctrl-b": "agent::CycleModeSelector",
+                            "ctrl-c": ["skill_creator::SaveSkill", {}],
+                            "ctrl-d": "test_keymap_file::StringAction"
+                        }
+                    }
+                ]
+            "#},
+            cx,
+        ) {
+            crate::keymap_file::KeymapFileLoadResult::Success { key_bindings } => key_bindings,
+            other => panic!("expected Success, got {other:?}"),
+        };
+
+        assert_eq!(key_bindings.len(), 1);
+        assert_eq!(key_bindings[0].action().name(), "test_keymap_file::StringAction");
     }
 
     #[gpui::test]

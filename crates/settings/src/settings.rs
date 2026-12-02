@@ -171,7 +171,7 @@ pub fn is_action_disabled_in_local_editor(action: &str, cx: &App) -> bool {
     };
     match namespace {
         "acp" | "agent" | "agents_sidebar" | "assistant" | "client" | "collab" | "collab_panel"
-        | "channel_modal" | "copilot" | "edit_prediction" | "inline_assistant"
+        | "channel_modal" | "copilot" | "edit_prediction" | "inline_assistant" | "skill_creator"
         | "zed_predict_onboarding" | "zeta" => true,
         "editor" | "dev" => name.contains("EditPrediction"),
         "onboarding" => matches!(name, "SignIn" | "OpenAccount"),
