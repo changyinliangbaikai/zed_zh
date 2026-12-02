@@ -6,7 +6,9 @@ mod timestamp;
 pub mod websocket_protocol;
 
 use std::collections::BTreeMap;
+#[cfg(feature = "predict-edits")]
 use std::ops::Range;
+#[cfg(feature = "predict-edits")]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -139,6 +141,7 @@ pub struct SubmitEditPredictionFeedbackBody {
     pub feedback: String,
 }
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct SettledEditPrediction {
     pub request_id: String,
@@ -159,6 +162,7 @@ pub struct SettledEditPrediction {
     pub e2e_latency_ms: u64,
 }
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct SettledEditPredictionSampleData {
     pub repository_url: Option<String>,
@@ -182,16 +186,20 @@ pub struct SettledEditPredictionSampleData {
     pub next_edit_cursor_offset: Option<usize>,
 }
 
+#[cfg(feature = "predict-edits")]
 pub const MAX_EDIT_PREDICTION_SETTLED_PER_REQUEST: usize = 32;
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubmitEditPredictionSettledBatchBody {
     pub predictions: Vec<SettledEditPrediction>,
 }
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubmitEditPredictionSettledResponse {}
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditPredictionRecentFile {
     pub path: Arc<Path>,
@@ -199,6 +207,7 @@ pub struct EditPredictionRecentFile {
     pub cursor_position: Option<usize>,
 }
 
+#[cfg(feature = "predict-edits")]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditPredictionSettledKeptChars {
     #[serde(rename = "edit_bytes_candidate_new")]

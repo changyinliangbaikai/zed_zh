@@ -719,6 +719,7 @@ fn main() {
         repl::notebook::init(cx);
         diagnostics::init(cx);
 
+        #[cfg(feature = "full")]
         audio::init(cx);
         workspace::init(app_state.clone(), cx);
         title_bar::init(cx);
