@@ -1198,7 +1198,13 @@ async fn open_worktree_workspace(
         None
     };
 
-    let (workspace_task, modal_workspace) =
+    #[cfg(not(feature = "full"))]
+    anyhow::ensure!(
+        remote_connection_options.is_none(),
+        "Remote development is unavailable in this build."
+    );
+
+    let (workspace_task, _modal_workspace) =
         window_handle.update(cx, |multi_workspace, window, cx| {
             let path_list = util::path_list::PathList::new(&all_paths);
             let active_workspace = multi_workspace.workspace().clone();
@@ -1222,6 +1228,17 @@ async fn open_worktree_workspace(
                 None
             };
 
+            #[cfg(not(feature = "full"))]
+            let task = multi_workspace.find_or_create_local_workspace(
+                path_list,
+                None,
+                init,
+                OpenMode::Add,
+                source_for_transfer.clone(),
+                window,
+                cx,
+            );
+            #[cfg(feature = "full")]
             let task = multi_workspace.find_or_create_workspace(
                 path_list,
                 remote_connection_options,
@@ -1244,7 +1261,8 @@ async fn open_worktree_workspace(
         })?;
 
     let result = workspace_task.await;
-    remote_connection::dismiss_connection_modal(&modal_workspace, cx);
+    #[cfg(feature = "full")]
+    remote_connection::dismiss_connection_modal(&_modal_workspace, cx);
     let new_workspace = result?;
 
     let panels_task = new_workspace.update(cx, |workspace, _cx| workspace.take_panels_task());

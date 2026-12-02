@@ -15,11 +15,13 @@ const _: () = assert!(
      Forks: update APP_NAME in crates/paths/src/paths.rs when renaming the binary.",
 );
 
+#[cfg(feature = "full")]
 use agent_ui::AgentPanel;
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use cli::FORCE_CLI_MODE_ENV_VAR_NAME;
 use client::{Client, ProxySettings, UserStore, parse_zed_link};
+#[cfg(feature = "full")]
 use collab_ui::channel_view::ChannelView;
 use collections::HashMap;
 use crashes::InitCrashHandler;
@@ -43,6 +45,7 @@ use gpui_tokio::Tokio;
 use language::LanguageRegistry;
 use onboarding::{FIRST_OPEN, show_onboarding_view};
 use project_panel::ProjectPanel;
+#[cfg(feature = "full")]
 use remote::RemoteConnectionOptions;
 use reqwest_client::ReqwestClient;
 
@@ -50,6 +53,7 @@ use assets::Assets;
 use node_runtime::{NodeBinaryOptions, NodeRuntime};
 use parking_lot::Mutex;
 use project::{Project, ProjectGroupKey, project_settings::ProjectSettings, trusted_worktrees};
+#[cfg(feature = "full")]
 use recent_projects::{RemoteSettings, open_remote_project};
 use release_channel::{AppCommitSha, AppVersion, ReleaseChannel};
 use session::{AppSession, Session};
@@ -697,11 +701,13 @@ fn main() {
         );
         command_palette::init(cx);
         zed::telemetry_log::init(cx);
+        #[cfg(feature = "full")]
         zed::remote_debug::init(cx);
         snippet_provider::init(cx);
 
         repl::init(app_state.fs.clone(), cx);
         recent_projects::init(cx);
+        #[cfg(feature = "full")]
         dev_container::init(cx);
 
         load_embedded_fonts(cx);
@@ -867,10 +873,14 @@ fn main() {
             .map(|chunk| [chunk[0].clone(), chunk[1].clone()])
             .collect();
 
-        #[cfg(target_os = "windows")]
+        #[cfg(all(target_os = "windows", feature = "full"))]
         let wsl = args.wsl;
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(all(target_os = "windows", feature = "full")))]
         let wsl = None;
+        #[cfg(feature = "full")]
+        let dev_container = args.dev_container;
+        #[cfg(not(feature = "full"))]
+        let dev_container = false;
 
         if !urls.is_empty() || !diff_paths.is_empty() {
             open_listener.open(RawOpenRequest {
@@ -878,7 +888,7 @@ fn main() {
                 diff_paths,
                 wsl,
                 diff_all: diff_all_mode,
-                dev_container: args.dev_container,
+                dev_container,
                 ..Default::default()
             })
         }
@@ -1477,6 +1487,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
                 })
                 .detach_and_log_err(cx);
             }
+            #[cfg(feature = "full")]
             OpenRequestKind::AgentPanel {
                 external_source_prompt,
             } => {
@@ -1514,6 +1525,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
                 })
                 .detach_and_log_err(cx);
             }
+            #[cfg(feature = "full")]
             OpenRequestKind::InstallSkill { content } => {
                 cx.spawn(async move |cx| {
                     let multi_workspace =
@@ -1701,6 +1713,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
         return;
     }
 
+    #[cfg(feature = "full")]
     if let Some(connection_options) = request.remote_connection {
         let open_behavior = request.open_behavior;
         let location = workspace::SerializedWorkspaceLocation::Remote(connection_options.clone());
@@ -1746,6 +1759,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
         }));
     }
 
+    #[cfg(feature = "full")]
     if !request.open_channel_notes.is_empty() || request.join_channel.is_some() {
         cx.spawn(async move |cx| {
             let result = maybe!(async {
@@ -1798,8 +1812,11 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
                 fail_to_open_window_async(err, cx);
             }
         })
-        .detach()
-    } else if let Some(task) = task {
+        .detach();
+        return;
+    }
+
+    if let Some(task) = task {
         cx.spawn(async move |cx| {
             if let Err(err) = task.await {
                 fail_to_open_window_async(err, cx);
@@ -1860,6 +1877,7 @@ pub(crate) async fn restore_or_create_workspace(
                         .await
                         .map(|_| ())
                 }
+                #[cfg(feature = "full")]
                 SerializedWorkspaceLocation::Remote(connection_options) => {
                     let mut connection_options = connection_options.clone();
                     if let RemoteConnectionOptions::Ssh(options) = &mut connection_options {
@@ -1902,6 +1920,8 @@ pub(crate) async fn restore_or_create_workspace(
                     }
                     .await
                 }
+                #[cfg(not(feature = "full"))]
+                SerializedWorkspaceLocation::Remote(_) => continue,
             };
 
             if let Err(error) = result {
@@ -2030,8 +2050,19 @@ pub(crate) async fn restorable_workspace_locations(
 
     match restore_behavior {
         workspace::RestoreOnStartupBehavior::LastWorkspace => {
-            workspace::last_opened_workspace_location(&db, app_state.fs.as_ref())
+            #[cfg(feature = "full")]
+            let last_workspace =
+                workspace::last_opened_workspace_location(&db, app_state.fs.as_ref()).await;
+            #[cfg(not(feature = "full"))]
+            let last_workspace = db
+                .recent_project_workspaces(app_state.fs.as_ref())
                 .await
+                .log_err()
+                .and_then(|workspaces| workspaces.into_iter().find(|workspace| {
+                    matches!(workspace.location, SerializedWorkspaceLocation::Local)
+                }))
+                .map(|workspace| (workspace.workspace_id, workspace.location, workspace.paths));
+            last_workspace
                 .map(|(workspace_id, location, paths)| {
                     vec![SessionWorkspace {
                         workspace_id,
@@ -2052,6 +2083,15 @@ pub(crate) async fn restorable_workspace_locations(
                     app_state.fs.as_ref(),
                 )
                 .await
+                .map(|locations| {
+                    locations
+                        .into_iter()
+                        .filter(|workspace| {
+                            cfg!(feature = "full")
+                                || matches!(workspace.location, SerializedWorkspaceLocation::Local)
+                        })
+                        .collect::<Vec<_>>()
+                })
                 .filter(|locations| !locations.is_empty());
 
                 // Since last_session_window_order returns the windows ordered front-to-back
@@ -2133,7 +2173,7 @@ struct Args {
     /// Example: `me@Ubuntu` or `Ubuntu`.
     ///
     /// WARN: You should not fill in this field by hand.
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     #[arg(long, value_name = "USER@DISTRO")]
     wsl: Option<String>,
 
@@ -2141,6 +2181,7 @@ struct Args {
     ///
     /// Automatically triggers "Reopen in Dev Container" if a `.devcontainer/`
     /// configuration is found in the project directory.
+    #[cfg(feature = "full")]
     #[arg(long)]
     dev_container: bool,
 

@@ -4,6 +4,7 @@ use crate::{
     item::{Item, ItemEvent},
     persistence::WorkspaceDb,
 };
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use git::Clone as GitClone;
 use gpui::{
@@ -276,6 +277,12 @@ impl WelcomePage {
                     .log_err()
                     .unwrap_or_default();
 
+                #[cfg(not(feature = "full"))]
+                let workspaces = workspaces
+                    .into_iter()
+                    .filter(|workspace| matches!(workspace.location, SerializedWorkspaceLocation::Local))
+                    .collect();
+
                 this.update(cx, |this, cx| {
                     this.recent_workspaces = Some(workspaces);
                     cx.notify();
@@ -425,7 +432,10 @@ impl Render for WelcomePage {
         let first_section_entries = first_section.entries.len();
         let mut next_tab_index = first_section_entries + second_section.entries.len();
 
+        #[cfg(feature = "full")]
         let ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+        #[cfg(not(feature = "full"))]
+        let ai_enabled = false;
 
         let recent_projects = self
             .recent_workspaces

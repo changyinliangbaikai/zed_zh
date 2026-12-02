@@ -5,12 +5,10 @@ use crate::{
     command::RemoteCommand,
     protocol::MessageId,
     proxy::ProxyLaunchError,
-    transport::{
-        docker::{DockerConnectionOptions, DockerExecConnection},
-        ssh::SshRemoteConnection,
-        wsl::{WslConnectionOptions, WslRemoteConnection},
-    },
+    transport::{docker::DockerConnectionOptions, wsl::WslConnectionOptions},
 };
+#[cfg(any(test, feature = "full"))]
+use crate::transport::{docker::DockerExecConnection, ssh::SshRemoteConnection, wsl::WslRemoteConnection};
 use anyhow::{Context as _, Result, anyhow};
 use askpass::EncryptedPassword;
 use async_trait::async_trait;
@@ -1346,17 +1344,20 @@ impl ConnectionPool {
                 let opts = opts.clone();
                 let delegate = delegate.clone();
                 async move |cx| {
-                    let connection = match opts.clone() {
+                    let connection: Result<Arc<dyn RemoteConnection>> = match opts.clone() {
+                        #[cfg(any(test, feature = "full"))]
                         RemoteConnectionOptions::Ssh(opts) => {
                             SshRemoteConnection::new(opts, known_os, delegate, cx)
                                 .await
                                 .map(|connection| Arc::new(connection) as Arc<dyn RemoteConnection>)
                         }
+                        #[cfg(any(test, feature = "full"))]
                         RemoteConnectionOptions::Wsl(opts) => {
                             WslRemoteConnection::new(opts, delegate, cx)
                                 .await
                                 .map(|connection| Arc::new(connection) as Arc<dyn RemoteConnection>)
                         }
+                        #[cfg(any(test, feature = "full"))]
                         RemoteConnectionOptions::Docker(opts) => {
                             DockerExecConnection::new(opts, delegate, cx)
                                 .await
@@ -1372,6 +1373,8 @@ impl ConnectionPool {
                                 "Mock connection not found. Call MockConnection::new() first."
                             )),
                         },
+                        #[cfg(not(any(test, feature = "full")))]
+                        _ => Err(anyhow!("Remote development is unavailable in this build")),
                     };
 
                     cx.update_global(|pool: &mut Self, _| {

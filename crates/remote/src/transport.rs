@@ -22,6 +22,7 @@ pub mod wsl;
 
 /// Parses the output of `uname -sm` to determine the remote platform.
 /// Takes the last line to skip possible shell initialization output.
+#[cfg(any(test, feature = "full"))]
 fn parse_platform(output: &str) -> Result<RemotePlatform> {
     let output = output.trim();
     let uname = output.rsplit_once('\n').map_or(output, |(_, last)| last);
@@ -59,6 +60,7 @@ fn parse_platform(output: &str) -> Result<RemotePlatform> {
 /// its detected OS.
 ///
 /// The output is parsed by [`parse_os_version`].
+#[cfg(any(test, feature = "full"))]
 pub(crate) fn os_version_command(os: RemoteOs) -> (&'static str, &'static [&'static str]) {
     match os {
         // Matches the `/etc/os-release` parsing in `client::telemetry::os_version`.
@@ -76,6 +78,7 @@ pub(crate) fn os_version_command(os: RemoteOs) -> (&'static str, &'static [&'sta
 /// is the product version (e.g. `"15.6.1"`); for Windows it is the
 /// `major.minor.build` version (e.g. `"10.0.19045"`). Returns `None` if nothing
 /// usable could be parsed.
+#[cfg(any(test, feature = "full"))]
 pub(crate) fn parse_os_version(os: RemoteOs, output: &str) -> Option<String> {
     let output = output.trim();
     if output.is_empty() {
@@ -101,6 +104,7 @@ pub(crate) fn parse_os_version(os: RemoteOs, output: &str) -> Option<String> {
 /// Scans for the first dotted run of integers (rather than relying on the
 /// surrounding, potentially localized, text) and drops the trailing revision so
 /// the format matches `client::telemetry::os_version` on Windows.
+#[cfg(any(test, feature = "full"))]
 fn parse_windows_version(output: &str) -> Option<String> {
     output
         .split(|c: char| !c.is_ascii_digit() && c != '.')
@@ -114,6 +118,7 @@ fn parse_windows_version(output: &str) -> Option<String> {
 
 /// Parses the output of `echo $SHELL` to determine the remote shell.
 /// Takes the last line to skip possible shell initialization output.
+#[cfg(any(test, feature = "full"))]
 fn parse_shell(output: &str, fallback_shell: &str) -> String {
     let output = output.trim();
     let shell = output.rsplit_once('\n').map_or(output, |(_, last)| last);
@@ -125,12 +130,15 @@ fn parse_shell(output: &str, fallback_shell: &str) -> String {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 const HOME_DIR_PROGRAM: &str = "/bin/sh";
+#[cfg(any(test, feature = "full"))]
 const HOME_DIR_ARGS: [&str; 2] = [
     "-c",
     "printf ZED_HOME_BEGIN; echo; pwd; printf ZED_HOME_END",
 ];
 
+#[cfg(any(test, feature = "full"))]
 fn parse_home_dir(output: &str) -> Option<String> {
     let (_, output) = output.split_once("ZED_HOME_BEGIN")?;
     let (home_dir, _) = output.rsplit_once("ZED_HOME_END")?;
@@ -145,6 +153,7 @@ fn parse_home_dir(output: &str) -> Option<String> {
     (home_dir.starts_with('/') && !home_dir.contains('\u{FFFD}')).then(|| home_dir.to_owned())
 }
 
+#[cfg(any(test, feature = "full"))]
 fn handle_rpc_messages_over_child_process_stdio(
     mut remote_proxy_process: Child,
     incoming_tx: UnboundedSender<Envelope>,
@@ -259,6 +268,7 @@ fn handle_rpc_messages_over_child_process_stdio(
 }
 
 #[cfg(any(debug_assertions, feature = "build-remote-server-binary"))]
+#[cfg(any(test, feature = "full"))]
 async fn build_remote_server_from_source(
     platform: &crate::RemotePlatform,
     delegate: &dyn crate::RemoteClientDelegate,
@@ -533,6 +543,7 @@ async fn build_remote_server_from_source(
 }
 
 #[cfg(any(debug_assertions, feature = "build-remote-server-binary"))]
+#[cfg(any(test, feature = "full"))]
 async fn which(
     binary_name: impl AsRef<str>,
     cx: &mut AsyncApp,
@@ -552,6 +563,7 @@ async fn which(
 }
 
 #[cfg(test)]
+#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
 

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::item::test::TestItem;
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use client::proto;
 use fs::{FakeFs, Fs};
@@ -117,6 +118,7 @@ async fn test_sidebar_disabled_when_disable_ai_is_enabled(cx: &mut TestAppContex
     });
 }
 
+#[cfg(feature = "full")]
 #[gpui::test]
 async fn test_multi_workspace_collapses_when_agent_is_disabled(cx: &mut TestAppContext) {
     init_test(cx);
@@ -353,6 +355,7 @@ async fn test_open_directory_in_existing_window_opens_sidebar(cx: &mut TestAppCo
         .unwrap();
 }
 
+#[cfg(feature = "full")]
 #[gpui::test]
 async fn test_open_directory_in_existing_window_respects_auto_open_setting(
     cx: &mut TestAppContext,

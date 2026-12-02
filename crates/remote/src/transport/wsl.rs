@@ -1,8 +1,9 @@
+#[cfg(any(test, feature = "full"))]
+use crate::transport::{HOME_DIR_ARGS, HOME_DIR_PROGRAM, parse_home_dir, parse_platform, parse_shell};
 use crate::{
     RemoteArch, RemoteClientDelegate, RemoteOs, RemotePlatform,
     command::{RemoteCommand, home_stdio_launcher_command},
     remote_client::{CommandTemplate, Interactive, RemoteConnection, RemoteConnectionOptions},
-    transport::{HOME_DIR_ARGS, HOME_DIR_PROGRAM, parse_home_dir, parse_platform, parse_shell},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
@@ -50,6 +51,7 @@ impl From<settings_content::WslConnection> for WslConnectionOptions {
 }
 
 #[derive(Debug)]
+#[cfg(any(test, feature = "full"))]
 pub(crate) struct WslRemoteConnection {
     remote_binary_path: Option<Arc<RelPath>>,
     platform: RemotePlatform,
@@ -62,6 +64,7 @@ pub(crate) struct WslRemoteConnection {
     connection_options: WslConnectionOptions,
 }
 
+#[cfg(any(test, feature = "full"))]
 impl WslRemoteConnection {
     pub(crate) async fn new(
         connection_options: WslConnectionOptions,
@@ -448,6 +451,7 @@ impl WslRemoteConnection {
 }
 
 #[async_trait(?Send)]
+#[cfg(any(test, feature = "full"))]
 impl RemoteConnection for WslRemoteConnection {
     fn start_proxy(
         &self,
@@ -702,6 +706,7 @@ impl RemoteConnection for WslRemoteConnection {
 
 /// `wslpath` is a executable available in WSL, it's a linux binary.
 /// So it doesn't support Windows style paths.
+#[cfg(any(test, feature = "full"))]
 async fn sanitize_path(path: &Path) -> Result<String> {
     let path = smol::fs::canonicalize(path)
         .await
@@ -823,6 +828,7 @@ fn wsl_command_impl(
 }
 
 #[cfg(test)]
+#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
 

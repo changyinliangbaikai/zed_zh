@@ -13,26 +13,39 @@ path = "src/settings_ui.rs"
 doctest = false
 
 [features]
+full = [
+    "project/full",
+    "dep:agent",
+    "dep:agent_settings",
+    "dep:agent_skills",
+    "dep:codestral",
+    "dep:context_server",
+    "dep:copilot",
+    "dep:copilot_ui",
+    "dep:edit_prediction",
+    "dep:edit_prediction_ui",
+    "dep:language_model",
+]
 default = []
 test-support = []
 
 [dependencies]
-agent.workspace = true
-agent_settings.workspace = true
-agent_skills.workspace = true
+agent = { workspace = true, optional = true }
+agent_settings = { workspace = true, optional = true }
+agent_skills = { workspace = true, optional = true }
 anyhow.workspace = true
 audio.workspace = true
 client.workspace = true
 cloud_api_types.workspace = true
 component.workspace = true
-codestral.workspace = true
+codestral = { workspace = true, optional = true }
 collections.workspace = true
-context_server.workspace = true
-copilot.workspace = true
-copilot_ui.workspace = true
+context_server = { workspace = true, optional = true }
+copilot = { workspace = true, optional = true }
+copilot_ui = { workspace = true, optional = true }
 cpal.workspace = true
-edit_prediction.workspace = true
-edit_prediction_ui.workspace = true
+edit_prediction = { workspace = true, optional = true }
+edit_prediction_ui = { workspace = true, optional = true }
 editor.workspace = true
 extension.workspace = true
 extension_host.workspace = true
@@ -46,7 +59,7 @@ http_client.workspace = true
 http_proxy.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_model.workspace = true
+language_model = { workspace = true, optional = true }
 log.workspace = true
 menu.workspace = true
 paths.workspace = true

@@ -1,3 +1,4 @@
+#[cfg(feature = "full")]
 use collab_ui::collab_panel;
 use gpui::{App, Menu, MenuItem, OsAction};
 use project::DisableAiSettings;
@@ -82,6 +83,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
         ),
     ];
 
+    #[cfg(feature = "full")]
     if !settings::is_local_editor(cx) {
         view_items.push(MenuItem::action(
             t!("app_menus.view.collab_panel"),
@@ -89,6 +91,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
         ));
     }
 
+    #[cfg(feature = "full")]
     if !DisableAiSettings::get_global(cx).disable_ai {
         view_items.push(MenuItem::action(
             t!("app_menus.view.agent_panel"),
@@ -202,6 +205,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
                     t!("app_menus.file.open_recent"),
                     zed_actions::OpenRecent::default(),
                 ),
+                #[cfg(feature = "full")]
                 MenuItem::action(
                     t!("app_menus.file.open_remote"),
                     zed_actions::OpenRemote::default(),

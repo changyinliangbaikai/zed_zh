@@ -27,13 +27,15 @@ jobs:
         run: python3 script/check-locales.py
       - name: Test locale lookup and language switching
         run: cargo test --locked -p zed_i18n --lib
+      - name: Check the local editor dependencies
+        run: script/check-local-editor-dependencies x86_64-unknown-linux-gnu
       - name: Install Linux build dependencies
         run: |
           printf '%s\n' 'Acquire::Retries "3";' |
             sudo tee /etc/apt/apt.conf.d/80-zed-download-retries >/dev/null
           ./script/linux
-      - name: Check the desktop and SSH server targets
-        run: cargo check --locked -p zed -p remote_server
+      - name: Check the local editor and its CLI
+        run: cargo check --locked -p zed -p cli
       - name: Check settings and account behavior
         run: |
           cargo test --locked -p settings -p client --lib test_local_editor

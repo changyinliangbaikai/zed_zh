@@ -8,9 +8,11 @@
 
 Welcome to Zed, a high-performance, multiplayer code editor from the creators of [Atom](https://github.com/atom/atom) and [Tree-sitter](https://github.com/tree-sitter/tree-sitter).
 
-This fork runs the desktop editor without built-in AI or Zed accounts. File editing,
-language servers, extensions, Git, the terminal, and SSH remote projects are available.
-Use a build from this repository to try this edition.
+此分支默认构建纯本地编辑器，支持文件编辑、语法高亮、语言服务器补全、Git、终端及语言和主题扩展。
+默认构建移除了内置 AI、MCP、Zed 账号与协作功能，以及 SSH、WSL 和开发容器等远程开发入口。
+
+macOS 可运行 `./script/bundle-mac -u aarch64-apple-darwin` 构建此版本。
+上游功能的编译配置可通过 `cargo check -p zed --features full` 启用，方便维护时对照上游。
 
 ### 界面语言
 

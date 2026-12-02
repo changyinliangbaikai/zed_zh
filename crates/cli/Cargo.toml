@@ -18,6 +18,7 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [features]
+full = []
 no-bundled-uninstall = ["cli"]
 default = ["cli"]
 cli = [
