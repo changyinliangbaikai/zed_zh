@@ -15,8 +15,9 @@ doctest = false
 
 [features]
 default = []
-build-remote-server-binary = []
-test-support = ["fs/test-support"]
+full = []
+build-remote-server-binary = ["full"]
+test-support = ["full", "fs/test-support"]
 
 [dependencies]
 anyhow.workspace = true

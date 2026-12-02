@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+target="${1:?Usage: script/check-local-editor-dependencies TARGET}"
+desktop_dependencies=$(cargo tree --locked -p zed -p cli --target "$target" \
+    --edges normal,build --prefix none --format '{p} [{f}]')
+
+if ! printf '%s\n' "$desktop_dependencies" | awk '
+    $1 ~ /^(acp_tools|acp_thread|agent|agent_.*|agent-client-protocol.*|context_server|prompt_store)$/ ||
+    $1 ~ /^(anthropic|aws-sdk-bedrockruntime|bedrock|codestral|copilot.*|deepseek|google_ai|mistral|ollama|open_ai|open_router)$/ ||
+    $1 ~ /^(edit_prediction|edit_prediction_ui|language_model|language_model_selector|language_models|web_search(_providers)?|zeta_prompt)$/ ||
+    $1 ~ /^(call|channel|collab|collab_ui|libwebrtc|livekit.*|webrtc-sys)$/ ||
+    $1 ~ /^(dev_container|remote_connection|remote_server)$/ {
+        print
+        failed = 1
+    }
+    $1 == "remote" && $0 ~ /(\[|,)(full|build-remote-server-binary|test-support)(,|\])/ {
+        print
+        failed = 1
+    }
+    END { exit failed }
+'; then
+    echo "The desktop build for $target includes AI, collaboration, or remote development code." >&2
+    exit 1
+fi
+
+echo "The desktop dependency graph for $target passed."

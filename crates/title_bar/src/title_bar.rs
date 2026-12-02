@@ -1,11 +1,15 @@
 mod application_menu;
+#[cfg(feature = "full")]
 pub mod collab;
 mod onboarding_banner;
+#[cfg(feature = "full")]
 mod plan_chip;
 mod update_version;
 
 use crate::application_menu::{ApplicationMenu, show_menus};
+#[cfg(feature = "full")]
 use crate::plan_chip::PlanChip;
+#[cfg(feature = "full")]
 use agent_settings::{AgentSettings, WindowLayout};
 use arrayvec::ArrayVec;
 use git_ui_core::worktree_picker::WorktreePicker;
@@ -24,8 +28,11 @@ use crate::application_menu::{
     ActivateDirection, ActivateMenuLeft, ActivateMenuRight, OpenApplicationMenu,
 };
 
+#[cfg(feature = "full")]
 use auto_update::AutoUpdateStatus;
+#[cfg(feature = "full")]
 use call::ActiveCall;
+#[cfg(feature = "full")]
 use client::{Client, UserStore, zed_urls};
 use command_palette_hooks::CommandPaletteFilter;
 
@@ -40,12 +47,15 @@ use project::{
     Project, git_store::GitStoreEvent, project_settings::ProjectSettings,
     trusted_worktrees::TrustedWorktrees,
 };
+#[cfg(feature = "full")]
 use remote::RemoteConnectionOptions;
 use settings::{Settings as _, SettingsStore};
 
 use std::any::TypeId;
 use std::path::Path;
+#[cfg(feature = "full")]
 use std::sync::Arc;
+#[cfg(feature = "full")]
 use std::time::Duration;
 use theme::ActiveTheme;
 use ui::{
@@ -60,6 +70,7 @@ use workspace::{
 };
 use zed_i18n::t;
 
+#[cfg(feature = "full")]
 use zed_actions::OpenRemote;
 
 pub use onboarding_banner::restore_banner;
@@ -107,10 +118,12 @@ pub fn init(cx: &mut App) {
         cx.observe_window_bounds(window, apply_title_bar_visibility)
             .detach();
 
+        #[cfg(feature = "full")]
         workspace.register_action(|_workspace, _: &UseClassicLayout, _window, cx| {
             set_window_layout(WindowLayout::Editor(None), cx);
         });
 
+        #[cfg(feature = "full")]
         if !settings::is_local_editor(cx) {
             workspace.register_action(|_workspace, _: &UseAgenticLayout, _window, cx| {
                 set_window_layout(WindowLayout::Agent(None), cx);
@@ -199,7 +212,7 @@ fn apply_title_bar_visibility(
 /// Hides or shows the panel layout actions in the command palette based on
 /// whether AI is currently disabled.
 fn update_layout_action_filter(cx: &mut App) {
-    let disable_ai = project::DisableAiSettings::get_global(cx).disable_ai;
+    let disable_ai = !cfg!(feature = "full") || project::DisableAiSettings::get_global(cx).disable_ai;
     let layout_actions = [
         TypeId::of::<UseClassicLayout>(),
         TypeId::of::<UseAgenticLayout>(),
@@ -213,6 +226,7 @@ fn update_layout_action_filter(cx: &mut App) {
     });
 }
 
+#[cfg(feature = "full")]
 fn set_window_layout(layout: WindowLayout, cx: &App) {
     let fs = <dyn fs::Fs>::global(cx);
     drop(AgentSettings::set_layout(layout, fs, cx));
@@ -221,7 +235,9 @@ fn set_window_layout(layout: WindowLayout, cx: &App) {
 pub struct TitleBar {
     platform_titlebar: Entity<PlatformTitleBar>,
     project: Entity<Project>,
+    #[cfg(feature = "full")]
     user_store: Entity<UserStore>,
+    #[cfg(feature = "full")]
     client: Arc<Client>,
     workspace: WeakEntity<Workspace>,
     multi_workspace: Option<WeakEntity<MultiWorkspace>>,
@@ -229,7 +245,9 @@ pub struct TitleBar {
     _subscriptions: Vec<Subscription>,
     banner: Option<Entity<OnboardingBanner>>,
     update_version: Entity<UpdateVersion>,
+    #[cfg(feature = "full")]
     screen_share_popover_handle: PopoverMenuHandle<ContextMenu>,
+    #[cfg(feature = "full")]
     _diagnostics_subscription: Option<gpui::Subscription>,
 }
 
@@ -373,7 +391,8 @@ impl Render for TitleBar {
                 .into_any_element(),
         );
 
-        let local_editor = settings::is_local_editor(cx);
+        let local_editor = !cfg!(feature = "full") || settings::is_local_editor(cx);
+        #[cfg(feature = "full")]
         if !local_editor {
             children.push(self.render_collaborator_list(window, cx).into_any_element());
         }
@@ -391,7 +410,9 @@ impl Render for TitleBar {
                     .child(self.update_version.clone())
                     .into_any_element(),
             );
-        } else {
+        }
+        #[cfg(feature = "full")]
+        if !local_editor {
             let status = self.client.status();
             let status = &*status.borrow();
             let user = self.user_store.read(cx).current_user();
@@ -491,7 +512,9 @@ impl TitleBar {
     ) -> Self {
         let project = workspace.project().clone();
         let git_store = project.read(cx).git_store().clone();
+        #[cfg(feature = "full")]
         let user_store = workspace.app_state().user_store.clone();
+        #[cfg(feature = "full")]
         let client = workspace.app_state().client.clone();
 
         let platform_style = PlatformStyle::platform();
@@ -515,6 +538,7 @@ impl TitleBar {
             }),
         );
 
+        #[cfg(feature = "full")]
         if let Some(active_call) = ActiveCall::try_global(cx) {
             subscriptions.push(cx.observe(&active_call, |this, _, cx| this.active_call_changed(cx)));
         }
@@ -527,6 +551,7 @@ impl TitleBar {
                 _ => {}
             }),
         );
+        #[cfg(feature = "full")]
         subscriptions.push(cx.observe(&user_store, |_a, _, cx| cx.notify()));
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
             subscriptions.push(cx.subscribe(
@@ -556,22 +581,31 @@ impl TitleBar {
 
         let banner = None;
 
-        let mut this = Self {
+        let this = Self {
             platform_titlebar,
             application_menu,
             workspace: workspace.weak_handle(),
             multi_workspace,
             project,
+            #[cfg(feature = "full")]
             user_store,
+            #[cfg(feature = "full")]
             client,
             _subscriptions: subscriptions,
             banner,
             update_version,
+            #[cfg(feature = "full")]
             screen_share_popover_handle: PopoverMenuHandle::default(),
+            #[cfg(feature = "full")]
             _diagnostics_subscription: None,
         };
 
-        this.observe_diagnostics(cx);
+        #[cfg(feature = "full")]
+        let this = {
+            let mut this = this;
+            this.observe_diagnostics(cx);
+            this
+        };
 
         this
     }
@@ -647,6 +681,7 @@ impl TitleBar {
             .count()
     }
 
+    #[cfg(feature = "full")]
     fn render_remote_project_connection(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let workspace = self.workspace.clone();
 
@@ -798,7 +833,14 @@ impl TitleBar {
         }
     }
 
+    #[cfg(not(feature = "full"))]
+    fn render_project_host(&self, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+
+    #[cfg(feature = "full")]
     pub fn render_project_host(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(feature = "full")]
         if self.project.read(cx).is_via_remote_server() {
             return self.render_remote_project_connection(cx);
         }
@@ -1192,11 +1234,13 @@ impl TitleBar {
         )
     }
 
+    #[cfg(feature = "full")]
     fn active_call_changed(&mut self, cx: &mut Context<Self>) {
         self.observe_diagnostics(cx);
         cx.notify();
     }
 
+    #[cfg(feature = "full")]
     fn observe_diagnostics(&mut self, cx: &mut Context<Self>) {
         let diagnostics = ActiveCall::try_global(cx).and_then(|call| {
             call.read(cx)
@@ -1211,6 +1255,7 @@ impl TitleBar {
         }
     }
 
+    #[cfg(feature = "full")]
     fn share_project(&mut self, cx: &mut Context<Self>) {
         let active_call = ActiveCall::global(cx);
         let project = self.project.clone();
@@ -1219,6 +1264,7 @@ impl TitleBar {
             .detach_and_log_err(cx);
     }
 
+    #[cfg(feature = "full")]
     fn unshare_project(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let active_call = ActiveCall::global(cx);
         let project = self.project.clone();
@@ -1227,6 +1273,7 @@ impl TitleBar {
             .log_err();
     }
 
+    #[cfg(feature = "full")]
     fn render_connection_status(
         &self,
         status: &client::Status,
@@ -1277,6 +1324,7 @@ impl TitleBar {
         }
     }
 
+    #[cfg(feature = "full")]
     pub fn render_sign_in_button(&mut self, _: &mut Context<Self>) -> Button {
         let client = self.client.clone();
         let workspace = self.workspace.clone();
@@ -1297,6 +1345,7 @@ impl TitleBar {
             })
     }
 
+    #[cfg(feature = "full")]
     pub fn render_user_menu_button(&mut self, cx: &mut Context<Self>) -> impl Element {
         let show_update_button = self.update_version.read(cx).show_update_in_menu_bar();
 
@@ -1367,11 +1416,24 @@ impl TitleBar {
                 let user_store = user_store.clone();
                 let workspace = workspace.clone();
 
+                #[cfg(feature = "full")]
                 let ai_enabled = !project::DisableAiSettings::get_global(cx).disable_ai;
+                #[cfg(not(feature = "full"))]
+                let ai_enabled = false;
+                #[cfg(feature = "full")]
                 let current_layout = AgentSettings::get_layout(cx);
+                #[cfg(feature = "full")]
                 let is_editor = matches!(current_layout, WindowLayout::Editor(_));
+                #[cfg(not(feature = "full"))]
+                let is_editor = true;
+                #[cfg(feature = "full")]
                 let is_agent = matches!(current_layout, WindowLayout::Agent(_));
+                #[cfg(not(feature = "full"))]
+                let is_agent = false;
+                #[cfg(feature = "full")]
                 let is_custom = matches!(current_layout, WindowLayout::Custom(_));
+                #[cfg(not(feature = "full"))]
+                let is_custom = false;
 
                 ContextMenu::build(window, cx, |menu, _, _cx| {
                     menu.when(is_signed_in, |this| {
@@ -1742,6 +1804,7 @@ mod tests {
         let project = Project::test(fs::FakeFs::new(cx.executor()), [], cx).await;
         cx.update(|cx| {
             let project = project.read(cx);
+            #[cfg(feature = "full")]
             call::init(project.client(), project.user_store(), cx);
             init(cx);
         });

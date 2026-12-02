@@ -1,6 +1,7 @@
 mod preview;
 mod repl_menu;
 
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use editor::actions::{
     AddSelectionAbove, AddSelectionBelow, CodeActionSource, DuplicateLineDown, GoToDiagnostic,
@@ -37,6 +38,7 @@ const MAX_CODE_ACTION_MENU_LINES: u32 = 16;
 
 pub struct QuickActionBar {
     _inlay_hints_enabled_subscription: Option<Subscription>,
+    #[cfg(feature = "full")]
     _ai_settings_subscription: Subscription,
     active_item: Option<Box<dyn ItemHandle>>,
     buffer_search_bar: Entity<BufferSearchBar>,
@@ -52,9 +54,12 @@ impl QuickActionBar {
         workspace: &Workspace,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(feature = "full")]
         let mut was_agent_enabled = AgentSettings::get_global(cx).enabled(cx);
+        #[cfg(feature = "full")]
         let mut was_agent_button = AgentSettings::get_global(cx).button;
 
+        #[cfg(feature = "full")]
         let ai_settings_subscription = cx.observe_global::<SettingsStore>(move |_, cx| {
             let agent_settings = AgentSettings::get_global(cx);
             let is_agent_enabled = agent_settings.enabled(cx);
@@ -68,6 +73,7 @@ impl QuickActionBar {
 
         let mut this = Self {
             _inlay_hints_enabled_subscription: None,
+            #[cfg(feature = "full")]
             _ai_settings_subscription: ai_settings_subscription,
             active_item: None,
             buffer_search_bar,
@@ -732,6 +738,12 @@ impl Render for QuickActionBar {
                 })
         };
 
+        #[cfg(feature = "full")]
+        let show_assistant_button =
+            AgentSettings::get_global(cx).enabled(cx) && AgentSettings::get_global(cx).button;
+        #[cfg(not(feature = "full"))]
+        let show_assistant_button = false;
+
         h_flex()
             .id("quick action bar")
             .gap(DynamicSpacing::Base01.rems(cx))
@@ -739,7 +751,7 @@ impl Render for QuickActionBar {
             .children(self.render_preview_button(cx))
             .children(search_button)
             .when(
-                AgentSettings::get_global(cx).enabled(cx) && AgentSettings::get_global(cx).button,
+                show_assistant_button,
                 |bar| bar.child(assistant_button),
             )
             .children(code_actions_dropdown)

@@ -14,11 +14,19 @@ path = "src/git_ui.rs"
 doctest = false
 
 [features]
+full = [
+    "dep:prompt_store",
+    "git_ui_core/full",
+    "dep:agent_settings",
+    "dep:language_model",
+    "dep:language_model_selector",
+    "dep:remote_connection",
+]
 test-support = ["multi_buffer/test-support", "remote_connection/test-support"]
 call = ["dep:call"]
 
 [dependencies]
-agent_settings.workspace = true
+agent_settings = { workspace = true, optional = true }
 anyhow.workspace = true
 askpass.workspace = true
 async-channel.workspace = true
@@ -38,8 +46,8 @@ git.workspace = true
 gpui.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_model.workspace = true
-language_model_selector.workspace = true
+language_model = { workspace = true, optional = true }
+language_model_selector = { workspace = true, optional = true }
 log.workspace = true
 markdown.workspace = true
 menu.workspace = true
@@ -47,10 +55,10 @@ multi_buffer.workspace = true
 notifications.workspace = true
 picker.workspace = true
 project.workspace = true
-prompt_store.workspace = true
+prompt_store = { workspace = true, optional = true }
 rand.workspace = true
 release_channel.workspace = true
-remote_connection.workspace = true
+remote_connection = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

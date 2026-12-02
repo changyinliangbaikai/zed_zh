@@ -2,6 +2,7 @@ mod branch_mode;
 
 use git_ui_core::askpass_modal::AskPassModal;
 pub(crate) use git_ui_core::notifications::{open_output, show_error_toast};
+#[cfg(feature = "full")]
 use language_model_selector::{LanguageModelSelector, language_model_picker, toggle_in_settings};
 
 use crate::branch_diff::BranchDiff;
@@ -21,6 +22,7 @@ use crate::{branch_picker, picker_prompt, render_remote_button};
 use crate::{
     git_panel_settings::GitPanelSettings, git_status_icon, repository_selector::RepositorySelector,
 };
+#[cfg(feature = "full")]
 use agent_settings::{AgentSettings, UserAgentsMd};
 use anyhow::Context as _;
 use askpass::AskPassDelegate;
@@ -61,6 +63,7 @@ use gpui::{
 };
 use itertools::Itertools;
 use language::{Buffer, BufferEvent, File};
+#[cfg(feature = "full")]
 use language_model::{
     CompletionIntent, Event as LanguageModelEvent, LanguageModelRegistry, LanguageModelRequest,
     LanguageModelRequestMessage, Role,
@@ -78,6 +81,7 @@ use project::{
     },
     project_settings::{GitPathStyle, ProjectSettings},
 };
+#[cfg(feature = "full")]
 use prompt_store::RULES_FILE_NAMES;
 use serde::{Deserialize, Serialize};
 use settings::{
@@ -1396,10 +1400,12 @@ pub struct GitPanel {
     history_keyboard_nav: bool,
     _commit_message_buffer_subscription: Option<Subscription>,
     _repo_subscriptions: Vec<Subscription>,
+    #[cfg(feature = "full")]
     _settings_subscription: Subscription,
     git_access: Option<GitAccess>,
     commit_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_actions_menu_handle: PopoverMenuHandle<ContextMenu>,
+    #[cfg(feature = "full")]
     commit_message_model_selector: Option<Entity<LanguageModelSelector>>,
     remote_action_menu_handle: PopoverMenuHandle<ContextMenu>,
     changes_mode: ChangesMode,
@@ -1655,7 +1661,9 @@ impl GitPanel {
 
             let scroll_handle = UniformListScrollHandle::new();
 
+            #[cfg(feature = "full")]
             let mut was_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+            #[cfg(feature = "full")]
             let _settings_subscription = cx.observe_global::<SettingsStore>(move |_, cx| {
                 let is_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
                 if was_ai_enabled != is_ai_enabled {
@@ -1704,6 +1712,7 @@ impl GitPanel {
             )
             .detach();
 
+            #[cfg(feature = "full")]
             let commit_message_model_selector = (!settings::is_local_editor(cx)).then(|| {
                 let registry = LanguageModelRegistry::global(cx);
                 cx.subscribe(&registry, |_, _, event, cx| match event {
@@ -1812,10 +1821,12 @@ impl GitPanel {
                 history_keyboard_nav: false,
                 _commit_message_buffer_subscription: None,
                 _repo_subscriptions: Vec::new(),
+                #[cfg(feature = "full")]
                 _settings_subscription,
                 git_access: None,
                 commit_menu_handle: PopoverMenuHandle::default(),
                 changes_actions_menu_handle: PopoverMenuHandle::default(),
+                #[cfg(feature = "full")]
                 commit_message_model_selector,
                 remote_action_menu_handle: PopoverMenuHandle::default(),
                 changes_mode: ChangesMode::Uncommitted,
@@ -4635,6 +4646,7 @@ impl GitPanel {
         Some(format!("{} {}", action_text, file_name))
     }
 
+    #[cfg(feature = "full")]
     fn generate_commit_message_action(
         &mut self,
         _: &git::GenerateCommitMessage,
@@ -4734,6 +4746,7 @@ impl GitPanel {
         compressed
     }
 
+    #[cfg(feature = "full")]
     async fn load_project_rules(
         project: &Entity<Project>,
         repo_work_dir: &Arc<Path>,
@@ -4780,6 +4793,7 @@ impl GitPanel {
         }
     }
 
+    #[cfg(any(test, feature = "full"))]
     fn build_commit_message_prompt(
         prompt: &str,
         user_agents_md: Option<&str>,
@@ -4839,6 +4853,7 @@ impl GitPanel {
     }
 
     /// Generates a commit message using an LLM.
+    #[cfg(feature = "full")]
     pub fn generate_commit_message(&mut self, cx: &mut Context<Self>) {
         if self.commit_message_model_selector.is_none()
             || !self.can_commit()
@@ -6977,6 +6992,7 @@ impl GitPanel {
             .anchor(Anchor::TopRight)
     }
 
+    #[cfg(feature = "full")]
     pub(crate) fn render_generate_commit_message_button(
         &self,
         model_selector_enabled: bool,
@@ -7188,6 +7204,15 @@ impl GitPanel {
                 x: px(0.),
                 y: px(2.),
             })
+    }
+
+    #[cfg(not(feature = "full"))]
+    pub(crate) fn render_generate_commit_message_button(
+        &self,
+        _model_selector_enabled: bool,
+        _cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        None
     }
 
     pub fn is_generating_commit_message(&self) -> bool {
@@ -10102,11 +10127,13 @@ impl GitPanel {
     }
 }
 
+#[cfg(feature = "full")]
 enum GenerateCommitMessageConfigurationTooltip {
     ConfigureProvider,
     SavedModelUnavailable,
 }
 
+#[cfg(feature = "full")]
 impl GenerateCommitMessageConfigurationTooltip {
     fn new(cx: &App) -> Self {
         let registry = LanguageModelRegistry::read_global(cx);
@@ -10150,6 +10177,7 @@ impl GenerateCommitMessageConfigurationTooltip {
     }
 }
 
+#[cfg(feature = "full")]
 impl Render for GenerateCommitMessageConfigurationTooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let description = match self {
@@ -10264,6 +10292,8 @@ impl Render for GitPanel {
             .key_context(self.dispatch_context(window, cx))
             .track_focus(&self.focus_handle)
             .when(has_write_access && !project.is_read_only(cx), |this| {
+                #[cfg(feature = "full")]
+                let this = this.on_action(cx.listener(Self::generate_commit_message_action));
                 this.on_action(cx.listener(GitPanel::on_commit))
                     .on_action(cx.listener(GitPanel::toggle_skip_hooks))
                     .on_action(cx.listener(GitPanel::on_amend))
@@ -10272,7 +10302,6 @@ impl Render for GitPanel {
                     .on_action(cx.listener(Self::unstage_all))
                     .on_action(cx.listener(Self::restore_tracked_files))
                     .on_action(cx.listener(Self::clean_all))
-                    .on_action(cx.listener(Self::generate_commit_message_action))
                     .on_action(cx.listener(Self::stash_all))
                     .on_action(cx.listener(Self::stash_tracked))
                     .on_action(cx.listener(Self::stash_staged))
@@ -11037,12 +11066,14 @@ mod tests {
             let settings_store = SettingsStore::test(cx);
             cx.set_global(settings_store);
             theme_settings::init(LoadThemes::JustBase, cx);
+            #[cfg(feature = "full")]
             language_model::init(cx);
             editor::init(cx);
             crate::init(cx);
         });
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_commit_generation_hint_distinguishes_unavailable_saved_model(cx: &mut TestAppContext) {
         use language_model::{
@@ -15114,6 +15145,7 @@ mod tests {
         assert!(!prompt.contains("<commit_message_instructions>"));
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_suggest_commit_message(cx: &mut TestAppContext) {
         init_test(cx);

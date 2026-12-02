@@ -998,6 +998,7 @@ impl ExtensionImports for WasmState {
                         initialization_options: settings.initialization_options,
                     })?)
                 }
+                #[cfg(feature = "full")]
                 "context_servers" => {
                     let settings = key
                         .and_then(|key| {

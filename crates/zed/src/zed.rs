@@ -1,5 +1,5 @@
 mod app_menus;
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod edit_prediction_registry;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_only_instance;
@@ -9,6 +9,7 @@ pub(crate) mod move_to_applications;
 mod open_listener;
 mod open_url_modal;
 mod quick_action_bar;
+#[cfg(feature = "full")]
 pub mod remote_debug;
 pub mod telemetry_log;
 #[cfg(all(target_os = "macos", feature = "visual-tests"))]
@@ -16,6 +17,7 @@ pub mod visual_tests;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_only_instance;
 
+#[cfg(feature = "full")]
 use agent_ui::AgentDiffToolbar;
 use anyhow::Context as _;
 pub use app_menus::*;
@@ -67,6 +69,7 @@ use project::{
 };
 use project_panel::ProjectPanel;
 use quick_action_bar::QuickActionBar;
+#[cfg(feature = "full")]
 use recent_projects::open_remote_project;
 use release_channel::{AppCommitSha, AppVersion, ReleaseChannel};
 use rope::Rope;
@@ -77,6 +80,7 @@ use settings::{
     SettingsFile, SettingsStore, UiLanguage, VIM_KEYMAP_PATH, initial_local_debug_tasks_content,
     initial_project_settings_content, initial_tasks_content, update_settings_file,
 };
+#[cfg(feature = "full")]
 use sidebar::Sidebar;
 #[cfg(debug_assertions)]
 use workspace::workspace_error::{ErrorAction, ErrorSeverity, WorkspaceError};
@@ -501,6 +505,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
                 .unwrap_or(true)
         });
 
+        #[cfg(feature = "full")]
         if !settings::is_local_editor(cx) {
             let window_handle = window.window_handle();
             let multi_workspace_handle = cx.entity();
@@ -586,6 +591,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             }
         }
 
+        #[cfg(feature = "full")]
         let edit_prediction_ui = (!settings::is_local_editor(cx)).then(|| {
             let edit_prediction_menu_handle = PopoverMenuHandle::default();
             let button = cx.new(|cx| {
@@ -635,6 +641,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
         let line_ending_indicator =
             cx.new(|_| line_ending_selector::LineEndingIndicator::default());
         let git_blame_status = cx.new(|_| git_ui::GitBlameStatus::default());
+        #[cfg(feature = "full")]
         let merge_conflict_indicator =
             cx.new(|cx| git_ui::MergeConflictIndicator::new(workspace, cx));
         workspace.status_bar().update(cx, |status_bar, cx| {
@@ -643,8 +650,10 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             status_bar.add_left_item(diagnostic_summary, window, cx);
             status_bar.add_left_item(active_file_name, window, cx);
             status_bar.add_left_item(git_blame_status, window, cx);
+            #[cfg(feature = "full")]
             status_bar.add_left_item(merge_conflict_indicator, window, cx);
             status_bar.add_left_item(activity_indicator, window, cx);
+            #[cfg(feature = "full")]
             if let Some(edit_prediction_ui) = edit_prediction_ui {
                 status_bar.add_right_item(edit_prediction_ui, window, cx);
             }
@@ -766,6 +775,7 @@ fn show_software_emulation_warning_if_needed(
 }
 
 fn initialize_panels(window: &mut Window, cx: &mut Context<Workspace>) -> Task<anyhow::Result<()>> {
+    #[cfg(feature = "full")]
     let local_editor = settings::is_local_editor(cx);
     cx.spawn_in(window, async move |workspace_handle, cx| {
         let project_panel = ProjectPanel::load(workspace_handle.clone(), cx.clone());
@@ -795,6 +805,7 @@ fn initialize_panels(window: &mut Window, cx: &mut Context<Workspace>) -> Task<a
             add_panel_when_ready(terminal_panel, workspace_handle.clone(), cx.clone()),
             add_panel_when_ready(git_panel, workspace_handle.clone(), cx.clone()),
             async {
+                #[cfg(feature = "full")]
                 if !local_editor {
                     let panel = collab_ui::collab_panel::CollabPanel::load(
                         workspace_handle.clone(),
@@ -805,6 +816,7 @@ fn initialize_panels(window: &mut Window, cx: &mut Context<Workspace>) -> Task<a
             },
             add_panel_when_ready(debug_panel, workspace_handle.clone(), cx.clone()),
             async {
+                #[cfg(feature = "full")]
                 if !local_editor {
                     initialize_agent_panel(workspace_handle.clone(), cx.clone())
                         .await
@@ -821,6 +833,7 @@ fn initialize_panels(window: &mut Window, cx: &mut Context<Workspace>) -> Task<a
     })
 }
 
+#[cfg(feature = "full")]
 fn setup_or_teardown_ai_panel<P: Panel>(
     workspace: &mut Workspace,
     window: &mut Window,
@@ -857,6 +870,7 @@ fn setup_or_teardown_ai_panel<P: Panel>(
     }
 }
 
+#[cfg(feature = "full")]
 fn ensure_agent_panel_for_workspace(
     workspace: &mut Workspace,
     source_workspace: Option<WeakEntity<Workspace>>,
@@ -881,6 +895,7 @@ fn ensure_agent_panel_for_workspace(
     })
 }
 
+#[cfg(feature = "full")]
 async fn initialize_agent_panel(
     workspace_handle: WeakEntity<Workspace>,
     mut cx: AsyncWindowContext,
@@ -921,6 +936,7 @@ fn register_actions(
     _: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
+    #[cfg(feature = "full")]
     if !settings::is_local_editor(cx) {
         workspace.register_action(
             |workspace: &mut Workspace,
@@ -1135,60 +1151,63 @@ fn register_actions(
                 window,
                 cx,
             );
-        })
-        .register_action(|workspace, action: &zed_actions::OpenRemote, window, cx| {
-            if !action.from_existing_connection {
-                cx.propagate();
+        });
+
+    #[cfg(feature = "full")]
+    workspace.register_action(|workspace, action: &zed_actions::OpenRemote, window, cx| {
+        if !action.from_existing_connection {
+            cx.propagate();
+            return;
+        }
+        // You need existing remote connection to open it this way
+        if workspace.project().read(cx).is_local() {
+            return;
+        }
+        let create_new_window = action.create_new_window.unwrap_or_else(|| {
+            matches!(
+                WorkspaceSettings::get_global(cx).default_open_behavior,
+                DefaultOpenBehavior::NewWindow
+            )
+        });
+        telemetry::event!("Project Opened");
+        let paths = workspace.prompt_for_open_path(
+            PathPromptOptions {
+                files: true,
+                directories: true,
+                multiple: true,
+                prompt: None,
+            },
+            DirectoryLister::Project(workspace.project().clone()),
+            if create_new_window {
+                OpenPathPromptMode::NewWindow
+            } else {
+                OpenPathPromptMode::CurrentWindow
+            },
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(result) = paths.await.log_err().flatten() else {
                 return;
+            };
+            if let Some(task) = this
+                .update_in(cx, |this, window, cx| {
+                    open_new_ssh_project_from_project(
+                        this,
+                        result.paths,
+                        result.open_in_new_window,
+                        window,
+                        cx,
+                    )
+                })
+                .log_err()
+            {
+                task.await.log_err();
             }
-            // You need existing remote connection to open it this way
-            if workspace.project().read(cx).is_local() {
-                return;
-            }
-            let create_new_window = action.create_new_window.unwrap_or_else(|| {
-                matches!(
-                    WorkspaceSettings::get_global(cx).default_open_behavior,
-                    DefaultOpenBehavior::NewWindow
-                )
-            });
-            telemetry::event!("Project Opened");
-            let paths = workspace.prompt_for_open_path(
-                PathPromptOptions {
-                    files: true,
-                    directories: true,
-                    multiple: true,
-                    prompt: None,
-                },
-                DirectoryLister::Project(workspace.project().clone()),
-                if create_new_window {
-                    OpenPathPromptMode::NewWindow
-                } else {
-                    OpenPathPromptMode::CurrentWindow
-                },
-                window,
-                cx,
-            );
-            cx.spawn_in(window, async move |this, cx| {
-                let Some(result) = paths.await.log_err().flatten() else {
-                    return;
-                };
-                if let Some(task) = this
-                    .update_in(cx, |this, window, cx| {
-                        open_new_ssh_project_from_project(
-                            this,
-                            result.paths,
-                            result.open_in_new_window,
-                            window,
-                            cx,
-                        )
-                    })
-                    .log_err()
-                {
-                    task.await.log_err();
-                }
-            })
-            .detach()
         })
+        .detach()
+    });
+    workspace
         .register_action({
             let fs = app_state.fs.clone();
             move |_, action: &zed_actions::IncreaseUiFontSize, _window, cx| {
@@ -1433,6 +1452,7 @@ fn register_actions(
         });
     }
 
+    #[cfg(feature = "full")]
     workspace.register_action(sidebar::dump_workspace_info);
 
     #[cfg(debug_assertions)]
@@ -1511,8 +1531,11 @@ fn initialize_pane(
             toolbar.add_item(lsp_log_item, window, cx);
             let dap_log_item = cx.new(|_| debugger_tools::DapLogToolbarItemView::new());
             toolbar.add_item(dap_log_item, window, cx);
-            let acp_tools_item = cx.new(|_| acp_tools::AcpToolsToolbarItemView::new());
-            toolbar.add_item(acp_tools_item, window, cx);
+            #[cfg(feature = "full")]
+            {
+                let acp_tools_item = cx.new(|_| acp_tools::AcpToolsToolbarItemView::new());
+                toolbar.add_item(acp_tools_item, window, cx);
+            }
             let telemetry_log_item =
                 cx.new(|cx| telemetry_log::TelemetryLogToolbarItemView::new(window, cx));
             toolbar.add_item(telemetry_log_item, window, cx);
@@ -1536,6 +1559,7 @@ fn initialize_pane(
             toolbar.add_item(solo_diff_git_toolbar, window, cx);
             let commit_view_toolbar = cx.new(|_| CommitViewToolbar::new());
             toolbar.add_item(commit_view_toolbar, window, cx);
+            #[cfg(feature = "full")]
             if !settings::is_local_editor(cx) {
                 let agent_diff_toolbar = cx.new(AgentDiffToolbar::new);
                 toolbar.add_item(agent_diff_toolbar, window, cx);
@@ -2466,6 +2490,7 @@ fn initialize_new_window(
     workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
 }
 
+#[cfg(feature = "full")]
 pub fn open_new_ssh_project_from_project(
     workspace: &mut Workspace,
     paths: Vec<PathBuf>,
@@ -2922,6 +2947,7 @@ mod tests {
     use node_runtime::NodeRuntime;
     use pretty_assertions::{assert_eq, assert_ne};
     use project::{Project, ProjectPath};
+    #[cfg(feature = "full")]
     use prompt_store::PromptBuilder;
     use remote::RemoteClient;
     use remote_server::{HeadlessAppState, HeadlessProject};
@@ -3088,6 +3114,7 @@ mod tests {
             .unwrap();
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_open_remote_from_existing_connection_reuses_window(
         cx: &mut TestAppContext,
@@ -4031,6 +4058,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_open_remote_project_readme(
         cx: &mut TestAppContext,
@@ -6544,20 +6572,26 @@ mod tests {
             gpui_tokio::init(cx);
             AppState::set_global(app_state.clone(), cx);
             theme_settings::init(theme::LoadThemes::JustBase, cx);
+            #[cfg(feature = "full")]
             audio::init(cx);
+            #[cfg(feature = "full")]
             channel::init(&app_state.client, app_state.user_store.clone(), cx);
+            #[cfg(feature = "full")]
             call::init(app_state.client.clone(), app_state.user_store.clone(), cx);
             notifications::init(app_state.client.clone(), app_state.user_store.clone(), cx);
             workspace::init(app_state.clone(), cx);
             release_channel::init(Version::new(0, 0, 0), cx);
             command_palette::init(cx);
             editor::init(cx);
+            #[cfg(feature = "full")]
             collab_ui::init(&app_state, cx);
             git_ui::init(cx);
             project_panel::init(cx);
             outline_panel::init(cx);
             terminal_view::init(cx);
+            #[cfg(feature = "full")]
             let credentials_provider = zed_credentials_provider::global(cx);
+            #[cfg(feature = "full")]
             copilot_chat::init(
                 app_state.client.http_client(),
                 credentials_provider,
@@ -6565,21 +6599,29 @@ mod tests {
                 cx,
             );
             image_viewer::init(cx);
+            #[cfg(feature = "full")]
             language_model::init(cx);
+            #[cfg(feature = "full")]
             client::RefreshLlmTokenListener::register(
                 app_state.client.clone(),
                 app_state.user_store.clone(),
                 cx,
             );
+            #[cfg(feature = "full")]
             language_models::init(app_state.user_store.clone(), app_state.client.clone(), cx);
+            #[cfg(feature = "full")]
             web_search::init(cx);
+            #[cfg(feature = "full")]
             web_search_providers::init(app_state.client.clone(), app_state.user_store.clone(), cx);
+            #[cfg(feature = "full")]
             let prompt_builder = PromptBuilder::load(app_state.fs.clone(), false, cx);
+            #[cfg(feature = "full")]
             project::AgentRegistryStore::init_global(
                 cx,
                 app_state.fs.clone(),
                 app_state.client.http_client(),
             );
+            #[cfg(feature = "full")]
             agent_ui::init(
                 app_state.fs.clone(),
                 prompt_builder,
@@ -10465,6 +10507,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_startup_file_request_restores_local_windows_only(
         cx: &mut TestAppContext,

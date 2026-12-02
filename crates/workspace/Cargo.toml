@@ -13,6 +13,9 @@ path = "src/workspace.rs"
 doctest = false
 
 [features]
+full = [
+    "dep:agent_settings",
+]
 test-support = [
     "client/test-support",
     "http_client/test-support",
@@ -27,7 +30,7 @@ test-support = [
 
 [dependencies]
 any_vec.workspace = true
-agent_settings.workspace = true
+agent_settings = { workspace = true, optional = true }
 anyhow.workspace = true
 async-recursion.workspace = true
 client.workspace = true

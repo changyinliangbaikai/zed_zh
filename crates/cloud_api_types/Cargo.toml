@@ -12,6 +12,9 @@ workspace = true
 path = "src/cloud_api_types.rs"
 doctest = false
 
+[features]
+predict-edits = ["dep:zeta_prompt"]
+
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
@@ -20,7 +23,7 @@ cloud_llm_client.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 strum.workspace = true
-zeta_prompt.workspace = true
+zeta_prompt = { workspace = true, optional = true }
 
 [dev-dependencies]
 pretty_assertions.workspace = true

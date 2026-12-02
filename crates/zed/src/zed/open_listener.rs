@@ -1,5 +1,6 @@
 use crate::handle_open_request;
 use crate::restore_or_create_workspace;
+#[cfg(feature = "full")]
 use agent_ui::ExternalSourcePrompt;
 use anyhow::{Context as _, Result, anyhow};
 use cli::{CliRequest, CliResponse, CliResponseSink};
@@ -18,8 +19,12 @@ use git_ui_core::file_diff_view::FileDiffView;
 use gpui::{App, AsyncApp, Global, TaskExt, WindowHandle};
 use onboarding::FIRST_OPEN;
 use onboarding::show_onboarding_view;
-use recent_projects::{RemoteSettings, navigate_to_positions, open_remote_project};
-use remote::{RemoteConnectionOptions, WslConnectionOptions};
+use recent_projects::navigate_to_positions;
+#[cfg(feature = "full")]
+use recent_projects::{RemoteSettings, open_remote_project};
+use remote::RemoteConnectionOptions;
+#[cfg(feature = "full")]
+use remote::WslConnectionOptions;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,9 +62,11 @@ pub enum OpenRequestKind {
     Extension {
         extension_id: String,
     },
+    #[cfg(feature = "full")]
     AgentPanel {
         external_source_prompt: Option<ExternalSourcePrompt>,
     },
+    #[cfg(feature = "full")]
     InstallSkill {
         /// Full `SKILL.md` contents embedded in a `zed://skill` share link.
         content: String,
@@ -91,12 +98,14 @@ impl std::fmt::Debug for OpenRequestKind {
                 .debug_struct("Extension")
                 .field("extension_id", extension_id)
                 .finish(),
+            #[cfg(feature = "full")]
             Self::AgentPanel {
                 external_source_prompt,
             } => f
                 .debug_struct("AgentPanel")
                 .field("external_source_prompt", external_source_prompt)
                 .finish(),
+            #[cfg(feature = "full")]
             Self::InstallSkill { content } => f
                 .debug_struct("InstallSkill")
                 .field("content_len", &content.len())
@@ -139,6 +148,13 @@ impl OpenRequest {
         this.diff_all = request.diff_all;
         this.dev_container = request.dev_container;
         this.open_behavior = request.open_behavior;
+        #[cfg(not(feature = "full"))]
+        anyhow::ensure!(
+            request.wsl.is_none() && !request.dev_container,
+            "{}",
+            zed_i18n::t!("remote_connection.development_unavailable")
+        );
+        #[cfg(feature = "full")]
         if let Some(wsl) = request.wsl {
             let (user, distro_name) = if let Some((user, distro)) = wsl.split_once('@') {
                 if user.is_empty() {
@@ -172,13 +188,15 @@ impl OpenRequest {
                 this.kind = Some(OpenRequestKind::Extension {
                     extension_id: extension_id.to_string(),
                 });
-            } else if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX) {
+            } else if url == "zed://skill" || url.starts_with("zed://skill?") {
+                #[cfg(feature = "full")]
                 if !settings::is_local_editor(cx) {
                     this.parse_skill_install_url(&url)?;
                 }
-            } else if let Some(agent_path) = url.strip_prefix("zed://agent") {
+            } else if url.starts_with("zed://agent") {
+                #[cfg(feature = "full")]
                 if !settings::is_local_editor(cx) {
-                    this.parse_agent_url(agent_path);
+                    this.parse_agent_url(&url["zed://agent".len()..]);
                 }
             } else if url == "zed://" || url == "zed://open" || url == "zed://open/" {
                 this.kind = Some(OpenRequestKind::FocusApp);
@@ -234,6 +252,7 @@ impl OpenRequest {
         }
     }
 
+    #[cfg(feature = "full")]
     fn parse_agent_url(&mut self, agent_path: &str) {
         // Format: "" or "?prompt=<text>".
         let agent_path = agent_path.trim_prefix('/');
@@ -247,6 +266,7 @@ impl OpenRequest {
         });
     }
 
+    #[cfg(feature = "full")]
     fn parse_skill_install_url(&mut self, url: &str) -> Result<()> {
         // Format: zed://skill?data=<base64url of SKILL.md contents>
         let content = agent_skills::decode_skill_share_link(url)?;
@@ -296,6 +316,12 @@ impl OpenRequest {
         Ok(())
     }
 
+    #[cfg(not(feature = "full"))]
+    fn parse_ssh_file_path(&mut self, _file: &str, _cx: &App) -> Result<()> {
+        anyhow::bail!("{}", zed_i18n::t!("remote_connection.development_unavailable"))
+    }
+
+    #[cfg(feature = "full")]
     fn parse_ssh_file_path(&mut self, file: &str, cx: &App) -> Result<()> {
         let url = parse_ssh_url(file)?;
         let host = match url
@@ -336,6 +362,7 @@ impl OpenRequest {
     }
 }
 
+#[cfg(feature = "full")]
 fn parse_ssh_url(url: &str) -> Result<url::Url> {
     if let Ok(url) = url::Url::parse(url) {
         return Ok(url);
@@ -621,6 +648,16 @@ pub async fn handle_cli_request(
             dev_container,
             cwd,
         } => {
+            #[cfg(not(feature = "full"))]
+            if wsl.is_some() || dev_container {
+                responses
+                    .send(CliResponse::Stderr {
+                        message: zed_i18n::t!("remote_connection.development_unavailable").to_string(),
+                    })
+                    .log_err();
+                responses.send(CliResponse::Exit { status: 1 }).log_err();
+                return;
+            }
             if !urls.is_empty() {
                 cx.update(|cx| {
                     match OpenRequest::parse(
@@ -954,6 +991,7 @@ async fn open_workspaces(
                     errored = true
                 }
             }
+            #[cfg(feature = "full")]
             SerializedWorkspaceLocation::Remote(mut connection) => {
                 let app_state = app_state.clone();
                 if let RemoteConnectionOptions::Ssh(options) = &mut connection {
@@ -974,6 +1012,10 @@ async fn open_workspaces(
                     .log_err();
                 })
                 .detach();
+            }
+            #[cfg(not(feature = "full"))]
+            SerializedWorkspaceLocation::Remote(_) => {
+                anyhow::bail!("{}", zed_i18n::t!("remote_connection.development_unavailable"))
             }
         }
     }
@@ -1177,6 +1219,7 @@ mod tests {
     use futures::poll;
     use gpui::{AppContext as _, TestAppContext, UpdateGlobal as _};
     use language::LineEnding;
+    #[cfg(feature = "full")]
     use remote::SshConnectionOptions;
     use rope::Rope;
     use serde_json::json;
@@ -1203,6 +1246,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     fn assert_ssh_parse(
         cx: &mut TestAppContext,
         input: &str,
@@ -1235,6 +1279,7 @@ mod tests {
         assert_eq!(request.open_paths, vec![path]);
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_ssh_urls(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1439,6 +1484,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_ssh_url_preserves_open_behavior(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1481,6 +1527,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_ssh_urls_of_one_connection(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1611,6 +1658,7 @@ mod tests {
         assert!(options.add_dirs_to_sidebar);
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_agent_url(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1636,6 +1684,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_skill_install_url(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1691,6 +1740,7 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_malformed_skill_install_url_errors(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1708,12 +1758,14 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[cfg(feature = "full")]
     fn agent_url_with_prompt(prompt: &str) -> String {
         let mut serializer = url::form_urlencoded::Serializer::new("zed://agent?".to_string());
         serializer.append_pair("prompt", prompt);
         serializer.finish()
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_agent_url_with_prompt(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1745,6 +1797,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_agent_url_with_trailing_slash(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1802,6 +1855,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     fn test_parse_agent_url_with_empty_prompt(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);

@@ -7,6 +7,7 @@ use crate::{
         render_send_review_to_agent_button,
     },
 };
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use anyhow::{Context as _, Result, anyhow};
 use editor::{
@@ -795,7 +796,10 @@ impl Render for BranchDiffToolbar {
             .multibuffer()
             .read(cx)
             .is_empty();
+        #[cfg(feature = "full")]
         let is_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+        #[cfg(not(feature = "full"))]
+        let is_ai_enabled = false;
 
         let show_review_button = !is_multibuffer_empty && is_ai_enabled;
 

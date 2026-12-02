@@ -1,5 +1,6 @@
 use anyhow::Context as _;
 use collections::HashMap;
+#[cfg(feature = "full")]
 use context_server::ContextServerCommand;
 use dap::adapters::DebugAdapterName;
 use fs::Fs;
@@ -60,9 +61,11 @@ pub struct ProjectSettings {
     pub dap: HashMap<DebugAdapterName, DapSettings>,
 
     /// Settings for context servers used for AI-related features.
+    #[cfg(feature = "full")]
     pub context_servers: HashMap<Arc<str>, ContextServerSettings>,
 
     /// Default timeout for context server requests in seconds.
+    #[cfg(feature = "full")]
     pub context_server_timeout: u64,
 
     /// Configuration for Diagnostics-related features.
@@ -184,6 +187,7 @@ impl Default for LspNotificationSettings {
 
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, JsonSchema, Debug)]
 #[serde(tag = "source", rename_all = "snake_case")]
+#[cfg(feature = "full")]
 pub enum ContextServerSettings {
     Stdio {
         /// Whether the context server is enabled.
@@ -226,6 +230,7 @@ pub enum ContextServerSettings {
     },
 }
 
+#[cfg(feature = "full")]
 impl From<settings::ContextServerSettingsContent> for ContextServerSettings {
     fn from(value: settings::ContextServerSettingsContent) -> Self {
         match value {
@@ -266,6 +271,7 @@ impl From<settings::ContextServerSettingsContent> for ContextServerSettings {
         }
     }
 }
+#[cfg(feature = "full")]
 impl Into<settings::ContextServerSettingsContent> for ContextServerSettings {
     fn into(self) -> settings::ContextServerSettingsContent {
         match self {
@@ -310,6 +316,7 @@ impl Into<settings::ContextServerSettingsContent> for ContextServerSettings {
 /// Pre-registered OAuth client credentials for MCP servers that don't support
 /// Dynamic Client Registration.
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, JsonSchema, Debug)]
+#[cfg(feature = "full")]
 pub struct OAuthClientSettings {
     /// The OAuth client ID obtained from out-of-band registration with the
     /// authorization server.
@@ -321,6 +328,7 @@ pub struct OAuthClientSettings {
     pub client_secret: Option<String>,
 }
 
+#[cfg(feature = "full")]
 impl ContextServerSettings {
     pub fn default_extension() -> Self {
         Self::Extension {
@@ -814,12 +822,14 @@ impl Settings for ProjectSettings {
             },
         };
         Self {
+            #[cfg(feature = "full")]
             context_servers: project
                 .context_servers
                 .clone()
                 .into_iter()
                 .map(|(key, value)| (key, value.into()))
                 .collect(),
+            #[cfg(feature = "full")]
             context_server_timeout: project.context_server_timeout.unwrap_or(60),
             lsp: project
                 .lsp

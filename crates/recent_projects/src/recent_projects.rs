@@ -1,8 +1,14 @@
+#[cfg(feature = "full")]
 mod dev_container_suggest;
+#[cfg(feature = "full")]
 pub mod disconnected_overlay;
+#[cfg(feature = "full")]
 mod remote_connections;
+#[cfg(feature = "full")]
 mod remote_servers;
+#[cfg(feature = "full")]
 pub mod sidebar_recent_projects;
+#[cfg(feature = "full")]
 mod ssh_config;
 
 use std::{
@@ -10,15 +16,20 @@ use std::{
     sync::Arc,
 };
 
+use editor::Editor;
 use fs::Fs;
+use gpui::{AsyncApp, WindowHandle};
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "full"))]
 mod wsl_picker;
 
 use remote::RemoteConnectionOptions;
+#[cfg(feature = "full")]
 pub use remote_connection::{RemoteConnectionModal, connect, connect_with_modal};
-pub use remote_connections::{navigate_to_positions, open_remote_project};
+#[cfg(feature = "full")]
+pub use remote_connections::open_remote_project;
 
+#[cfg(feature = "full")]
 use disconnected_overlay::DisconnectedOverlay;
 use fuzzy_nucleo::{
     MaxResults, StringMatch, StringMatchCandidate, StringMatchOptions, match_strings,
@@ -33,11 +44,14 @@ use picker::{
     highlighted_match_with_paths::{HighlightedMatch, HighlightedMatchWithPaths},
 };
 use project::{Worktree, git_store::Repository};
+#[cfg(feature = "full")]
 pub use remote_connections::RemoteSettings;
+#[cfg(feature = "full")]
 pub use remote_servers::RemoteServerProjects;
 use settings::{DefaultOpenBehavior, Settings, WorktreeId};
 use workspace::{OpenPathPromptMode, ProjectGroupKey};
 
+#[cfg(feature = "full")]
 use dev_container::{DevContainerContext, find_devcontainer_configs};
 use ui::{
     ButtonLike, ContextMenu, Divider, HighlightedLabel, KeyBinding, ListItem, ListItemSpacing,
@@ -45,14 +59,16 @@ use ui::{
 };
 use util::{
     ResultExt,
-    paths::{PathExt, PathStyle},
+    paths::{PathExt, PathStyle, PathWithPosition},
 };
 use workspace::{
     HistoryManager, ModalView, MultiWorkspace, OpenMode, OpenOptions, OpenVisible, RecentWorkspace,
     SerializedWorkspaceLocation, Workspace, WorkspaceDb, WorkspaceId,
     notifications::DetachAndPromptErr, with_active_or_new_workspace,
 };
-use zed_actions::{OpenDevContainer, OpenRecent, OpenRemote};
+#[cfg(feature = "full")]
+use zed_actions::OpenDevContainer;
+use zed_actions::{OpenRecent, OpenRemote};
 use zed_i18n::t;
 
 actions!(
@@ -206,8 +222,40 @@ pub(crate) fn default_open_in_new_window(cx: &App) -> bool {
     )
 }
 
+pub fn navigate_to_positions(
+    window: &WindowHandle<MultiWorkspace>,
+    items: impl IntoIterator<Item = Option<Box<dyn workspace::item::ItemHandle>>>,
+    positions: &[PathWithPosition],
+    cx: &mut AsyncApp,
+) {
+    for (item, path) in items.into_iter().zip(positions) {
+        let Some(item) = item else {
+            continue;
+        };
+        let Some(row) = path.row else {
+            continue;
+        };
+        if let Some(active_editor) = item.downcast::<Editor>() {
+            window
+                .update(cx, |_, window, cx| {
+                    active_editor.update(cx, |editor, cx| {
+                        let row = row.saturating_sub(1);
+                        let col = path.column.unwrap_or(0).saturating_sub(1);
+                        let Some(buffer) = editor.buffer().read(cx).as_singleton() else {
+                            return;
+                        };
+                        let buffer_snapshot = buffer.read(cx).snapshot();
+                        let point = buffer_snapshot.point_from_external_input(row, col);
+                        editor.go_to_singleton_buffer_point(point, window, cx);
+                    });
+                })
+                .ok();
+        }
+    }
+}
+
 pub fn init(cx: &mut App) {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     cx.on_action(|open_wsl: &zed_actions::wsl_actions::OpenFolderInWsl, cx| {
         let create_new_window = open_wsl
             .create_new_window
@@ -295,7 +343,7 @@ pub fn init(cx: &mut App) {
         });
     });
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     cx.on_action(|open_wsl: &zed_actions::wsl_actions::OpenWsl, cx| {
         let create_new_window = open_wsl
             .create_new_window
@@ -309,7 +357,7 @@ pub fn init(cx: &mut App) {
         });
     });
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     cx.on_action(|open_wsl: &remote::OpenWslPath, cx| {
         let open_wsl = open_wsl.clone();
         with_active_or_new_workspace(cx, move |workspace, window, cx| {
@@ -408,6 +456,7 @@ pub fn init(cx: &mut App) {
             }
         }
     });
+    #[cfg(feature = "full")]
     cx.on_action(|open_remote: &OpenRemote, cx| {
         let from_existing_connection = open_remote.from_existing_connection;
         let create_new_window = open_remote
@@ -426,8 +475,10 @@ pub fn init(cx: &mut App) {
         });
     });
 
+    #[cfg(feature = "full")]
     cx.observe_new(DisconnectedOverlay::register).detach();
 
+    #[cfg(feature = "full")]
     cx.on_action(|_: &OpenDevContainer, cx| {
         with_active_or_new_workspace(cx, move |workspace, window, cx| {
             if !workspace.project().read(cx).is_local() {
@@ -460,7 +511,7 @@ pub fn init(cx: &mut App) {
         });
     });
 
-    // Subscribe to worktree additions to suggest opening the project in a dev container
+    #[cfg(feature = "full")]
     cx.observe_new(
         |workspace: &mut Workspace, window: Option<&mut Window>, cx: &mut Context<Workspace>| {
             let Some(window) = window else {
@@ -496,7 +547,7 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "full"))]
 pub fn add_wsl_distro(
     fs: Arc<dyn project::Fs>,
     connection_options: &remote::WslConnectionOptions,
@@ -813,6 +864,11 @@ impl RecentProjectsDelegate {
     }
 
     pub fn set_workspaces(&mut self, workspaces: Vec<RecentWorkspace>) {
+        #[cfg(not(feature = "full"))]
+        let workspaces = workspaces
+            .into_iter()
+            .filter(|workspace| matches!(workspace.location, SerializedWorkspaceLocation::Local))
+            .collect();
         self.workspaces = workspaces;
     }
 
@@ -1085,10 +1141,24 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 .log_err();
                         } else {
                             let path_list = key.path_list().clone();
+                            #[cfg(feature = "full")]
                             let host = key.host().cloned();
                             if let Some(task) = handle
                                 .update(cx, |multi_workspace, window, cx| {
+                                    #[cfg(not(feature = "full"))]
+                                    return multi_workspace.find_or_create_local_workspace(
+                                        path_list,
+                                        Some(key),
+                                        None,
+                                        OpenMode::Activate,
+                                        None,
+                                        window,
+                                        cx,
+                                    );
+
+                                    #[cfg(feature = "full")]
                                     let modal_workspace = multi_workspace.workspace().clone();
+                                    #[cfg(feature = "full")]
                                     multi_workspace.find_or_create_workspace(
                                         path_list,
                                         host,
@@ -1652,8 +1722,9 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 }
                             })
                     })
-                    .child(
-                        ButtonLike::new("open_remote_folder")
+                    .when(cfg!(feature = "full"), |footer| {
+                        footer.child(
+                            ButtonLike::new("open_remote_folder")
                             .child(
                                 h_flex()
                                     .w_full()
@@ -1681,7 +1752,8 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     )
                                 }
                             }),
-                    )
+                        )
+                    })
                     .into_any(),
             );
         }
@@ -1901,14 +1973,16 @@ impl PickerDelegate for RecentProjectsDelegate {
                                                     }
                                                 },
                                             )
-                                            .action(
-                                                t!("recent_projects.open_remote_folder"),
-                                                OpenRemote {
-                                                    from_existing_connection: false,
-                                                    create_new_window: Some(create_new_window),
-                                                }
-                                                .boxed_clone(),
-                                            )
+                                            .when(cfg!(feature = "full"), |menu| {
+                                                menu.action(
+                                                    t!("recent_projects.open_remote_folder"),
+                                                    OpenRemote {
+                                                        from_existing_connection: false,
+                                                        create_new_window: Some(create_new_window),
+                                                    }
+                                                    .boxed_clone(),
+                                                )
+                                            })
                                     }
                                 }))
                             }
@@ -2097,6 +2171,7 @@ impl RecentProjectsDelegate {
                             );
                     }
                 }
+                #[cfg(feature = "full")]
                 SerializedWorkspaceLocation::Remote(mut connection) => {
                     let app_state = workspace.app_state().clone();
                     let replace_window = if replace_current_window {
@@ -2124,6 +2199,8 @@ impl RecentProjectsDelegate {
                         |_, _, _| None,
                     );
                 }
+                #[cfg(not(feature = "full"))]
+                SerializedWorkspaceLocation::Remote(_) => {}
             }
         });
         cx.emit(DismissEvent);

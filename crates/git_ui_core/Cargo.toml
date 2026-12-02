@@ -13,6 +13,13 @@ name = "git_ui_core"
 path = "src/git_ui_core.rs"
 doctest = false
 
+[features]
+full = [
+    "dep:remote_connection",
+    "remote/full",
+    "workspace/full",
+]
+
 [dependencies]
 anyhow.workspace = true
 askpass.workspace = true
@@ -34,7 +41,7 @@ project.workspace = true
 proto.workspace = true
 rand.workspace = true
 remote.workspace = true
-remote_connection.workspace = true
+remote_connection = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 settings.workspace = true

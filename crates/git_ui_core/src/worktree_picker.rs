@@ -2715,31 +2715,34 @@ pub fn open_worktree_paths_in_new_window(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let is_remote = !workspace.project().read(cx).is_local();
-
-    if is_remote {
-        let connection_options = workspace
-            .project()
-            .read(cx)
-            .remote_connection_options(cx)
-            .cloned();
-        let app_state = workspace.app_state().clone();
-        let workspace_handle = workspace.weak_handle();
-        cx.spawn_in(window, async move |_, cx| {
-            if let Some(connection_options) = connection_options {
-                open_remote_worktree(connection_options, paths, app_state, workspace_handle, cx)
-                    .await?;
-            }
-            anyhow::Ok(())
-        })
-        .detach_and_log_err(cx);
-    } else {
-        workspace
-            .open_workspace_for_paths(OpenMode::NewWindow, paths, window, cx)
+    if !workspace.project().read(cx).is_local() {
+        #[cfg(feature = "full")]
+        {
+            let connection_options = workspace
+                .project()
+                .read(cx)
+                .remote_connection_options(cx)
+                .cloned();
+            let app_state = workspace.app_state().clone();
+            let workspace_handle = workspace.weak_handle();
+            cx.spawn_in(window, async move |_, cx| {
+                if let Some(connection_options) = connection_options {
+                    open_remote_worktree(connection_options, paths, app_state, workspace_handle, cx)
+                        .await?;
+                }
+                anyhow::Ok(())
+            })
             .detach_and_log_err(cx);
+        }
+        return;
     }
+
+    workspace
+        .open_workspace_for_paths(OpenMode::NewWindow, paths, window, cx)
+        .detach_and_log_err(cx);
 }
 
+#[cfg(feature = "full")]
 pub async fn open_remote_worktree(
     connection_options: remote::RemoteConnectionOptions,
     paths: Vec<PathBuf>,

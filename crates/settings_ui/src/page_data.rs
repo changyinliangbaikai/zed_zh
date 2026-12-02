@@ -1,9 +1,10 @@
 use gpui::{Action as _, App, SharedString};
 use itertools::Itertools as _;
 use settings::{
-    AudioInputDeviceName, AudioOutputDeviceName, EditPredictionDataCollectionChoice,
     LanguageSettingsContent, SemanticTokens, SettingsContent,
 };
+#[cfg(feature = "full")]
+use settings::{AudioInputDeviceName, AudioOutputDeviceName, EditPredictionDataCollectionChoice};
 use std::sync::{Arc, OnceLock};
 use strum::{EnumMessage, IntoDiscriminant as _, VariantArray};
 use theme::SystemAppearance;
@@ -13,11 +14,12 @@ use zed_i18n::t;
 use crate::{
     ActionLink, DynamicItem, PROJECT, SettingField, SettingItem, SettingsFieldMetadata,
     SettingsPage, SettingsPageItem, SubPageLink, USER, active_language, all_language_names,
-    pages::{
-        open_audio_test_window, render_edit_prediction_setup_page, render_external_agents_page,
-        render_llm_providers_page, render_mcp_servers_page, render_sandbox_settings_page,
-        render_skills_setup_page, render_tool_permissions_setup_page,
-    },
+};
+#[cfg(feature = "full")]
+use crate::pages::{
+    open_audio_test_window, render_edit_prediction_setup_page, render_external_agents_page,
+    render_llm_providers_page, render_mcp_servers_page, render_sandbox_settings_page,
+    render_skills_setup_page, render_tool_permissions_setup_page,
 };
 
 const DEFAULT_STRING: String = String::new();
@@ -25,9 +27,13 @@ const DEFAULT_STRING: String = String::new();
 /// to avoid the "NO DEFAULT" case.
 const DEFAULT_EMPTY_STRING: Option<&String> = Some(&DEFAULT_STRING);
 
+#[cfg(feature = "full")]
 const DEFAULT_AUDIO_OUTPUT: AudioOutputDeviceName = AudioOutputDeviceName(None);
+#[cfg(feature = "full")]
 const DEFAULT_EMPTY_AUDIO_OUTPUT: Option<&AudioOutputDeviceName> = Some(&DEFAULT_AUDIO_OUTPUT);
+#[cfg(feature = "full")]
 const DEFAULT_AUDIO_INPUT: AudioInputDeviceName = AudioInputDeviceName(None);
+#[cfg(feature = "full")]
 const DEFAULT_EMPTY_AUDIO_INPUT: Option<&AudioInputDeviceName> = Some(&DEFAULT_AUDIO_INPUT);
 
 macro_rules! concat_sections {
@@ -78,6 +84,7 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
         terminal_page(),
         version_control_page(),
     ];
+    #[cfg(feature = "full")]
     if !local_editor {
         pages.extend([collaboration_page(), ai_page(cx)]);
     }
@@ -90,6 +97,8 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
                     !setting.field.json_path().is_some_and(|path| {
                         path.starts_with("agent.")
                             || path.starts_with("agent_")
+                            || path.starts_with("edit_predictions.")
+                            || path == "vim.show_edit_predictions_in_normal_mode"
                             || path.starts_with("collaboration_panel.")
                             || matches!(
                                 path,
@@ -3929,11 +3938,12 @@ fn languages_and_tools_page(cx: &App) -> SettingsPage {
                 in_json: true,
                 files: USER | PROJECT,
                 render: |this, scroll_handle, window, cx| {
-                    let items: Box<[SettingsPageItem]> = concat_sections!(
-                        language_settings_data(),
-                        non_editor_language_settings_data(),
-                        edit_prediction_language_settings_section()
-                    );
+                    let mut items = Vec::from(language_settings_data());
+                    items.extend(non_editor_language_settings_data());
+                    #[cfg(feature = "full")]
+                    if !settings::is_local_editor(cx) {
+                        items.extend(edit_prediction_language_settings_section());
+                    }
                     this.render_sub_page_items(items.iter().enumerate(), scroll_handle, window, cx)
                         .into_any_element()
                 },
@@ -9469,6 +9479,7 @@ fn version_control_page() -> SettingsPage {
     }
 }
 
+#[cfg(feature = "full")]
 fn collaboration_page() -> SettingsPage {
     fn calls_section() -> [SettingsPageItem; 3] {
         [
@@ -9583,6 +9594,7 @@ fn collaboration_page() -> SettingsPage {
     }
 }
 
+#[cfg(feature = "full")]
 fn ai_page(cx: &App) -> SettingsPage {
     fn general_section() -> [SettingsPageItem; 8] {
         [
@@ -12330,6 +12342,7 @@ fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
     )
 }
 
+#[cfg(feature = "full")]
 fn edit_prediction_language_settings_section() -> [SettingsPageItem; 5] {
     [
         SettingsPageItem::SectionHeader(
