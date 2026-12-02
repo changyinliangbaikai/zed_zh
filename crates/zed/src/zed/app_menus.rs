@@ -205,6 +205,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
                     t!("app_menus.file.open_recent"),
                     zed_actions::OpenRecent::default(),
                 ),
+                #[cfg(feature = "full")]
                 MenuItem::action(
                     t!("app_menus.file.open_remote"),
                     zed_actions::OpenRemote::default(),

@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: verify-pure-local-editor
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   linux:
@@ -35,11 +35,7 @@ jobs:
           shared-key: pure-local-editor-linux
           cache-on-failure: true
       - name: Inspect desktop dependencies
-        run: |
-          cargo tree --locked -p zed -p cli --target x86_64-unknown-linux-gnu \
-            --edges normal,build --prefix none --format '{p}' > "$RUNNER_TEMP/desktop-dependencies.txt"
-          awk '/^(remote|agent|language_model|context_server|copilot|edit_prediction|bedrock|aws-sdk-bedrock|anthropic|ollama|open_ai|livekit)/ {print}' \
-            "$RUNNER_TEMP/desktop-dependencies.txt" | sort -u
+        run: script/check-local-editor-dependencies x86_64-unknown-linux-gnu
       - name: Install Linux build dependencies
         run: |
           printf '%s\n' 'Acquire::Retries "3";' |
@@ -47,3 +43,45 @@ jobs:
           ./script/linux
       - name: Check the local editor
         run: cargo check --locked -p zed -p cli
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      APP_NAME: Zed 中文版.app
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Check macOS and Rust toolchains
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          rustc --version
+      - name: Restore the Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: pure-local-editor-macos
+          cache-on-failure: true
+      - name: Inspect desktop dependencies
+        run: script/check-local-editor-dependencies aarch64-apple-darwin
+      - name: Build the local editor disk image
+        run: |
+          time ./script/bundle-mac -u aarch64-apple-darwin
+          git diff --exit-code -- Cargo.lock
+      - name: Verify the app bundle and open the local editor
+        run: |
+          app="target/aarch64-apple-darwin/release/dmg/$APP_NAME"
+          codesign --verify --deep --strict "$app"
+          for binary in zed cli git; do
+            test "$(lipo -archs "$app/Contents/MacOS/$binary")" = arm64
+          done
+          "$app/Contents/MacOS/cli" --zed "$app" --version
+          bash script/check-macos-editor "$app"
+          bash script/check-macos-editor "$app" "$RUNNER_TEMP/launchpad.png" launchpad

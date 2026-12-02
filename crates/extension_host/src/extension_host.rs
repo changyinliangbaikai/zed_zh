@@ -1411,6 +1411,7 @@ impl ExtensionStore {
                 }
             }
 
+            #[cfg(feature = "full")]
             for server_id in extension.manifest.context_servers.keys() {
                 self.proxy.unregister_context_server(server_id.clone(), cx);
             }
@@ -1707,6 +1708,7 @@ impl ExtensionStore {
                         }
                     }
 
+                    #[cfg(feature = "full")]
                     for id in manifest.context_servers.keys() {
                         this.proxy
                             .register_context_server(extension.clone(), id.clone(), cx);

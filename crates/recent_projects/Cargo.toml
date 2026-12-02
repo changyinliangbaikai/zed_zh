@@ -13,15 +13,21 @@ path = "src/recent_projects.rs"
 doctest = false
 
 [features]
+full = [
+    "dep:dev_container",
+    "dep:remote_connection",
+    "remote/full",
+    "workspace/full",
+]
 default = []
-test-support = ["remote/test-support", "remote_connection/test-support", "project/test-support", "workspace/test-support"]
+test-support = ["full", "remote/test-support", "remote_connection/test-support", "project/test-support", "workspace/test-support"]
 
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
 askpass.workspace = true
 db.workspace = true
-dev_container.workspace = true
+dev_container = { workspace = true, optional = true }
 editor.workspace = true
 extension_host.workspace = true
 fs.workspace = true
@@ -39,7 +45,7 @@ picker.workspace = true
 project.workspace = true
 release_channel.workspace = true
 remote.workspace = true
-remote_connection.workspace = true
+remote_connection = { workspace = true, optional = true }
 semver.workspace = true
 serde_json.workspace = true
 settings.workspace = true

@@ -41,6 +41,7 @@ pub use path_list::{PathList, SerializedPathList};
 pub use remote::RemoteConnectionIdentity;
 pub use toast_layer::{ToastAction, ToastLayer, ToastView};
 
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use anyhow::{Context as _, Result, anyhow};
 use client::{
@@ -2437,7 +2438,7 @@ impl Workspace {
                 };
 
             notify_if_database_failed(window, cx);
-            #[cfg(target_os = "windows")]
+            #[cfg(all(target_os = "windows", feature = "full"))]
             if let Some(wsl_path) = wsl_path {
                 workspace.update(cx, |workspace, cx| workspace.notify_wsl_path(wsl_path, cx));
             }
@@ -4201,7 +4202,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Vec<Option<anyhow::Result<Box<dyn ItemHandle>>>>> {
-        #[cfg(target_os = "windows")]
+        #[cfg(all(target_os = "windows", feature = "full"))]
         if self.project.read(cx).is_local()
             && let Some(wsl_path) = abs_paths
                 .iter()
@@ -7916,7 +7917,7 @@ impl Workspace {
             .collect::<Vec<_>>()
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     fn notify_wsl_path(&mut self, wsl_path: util::paths::WslPath, cx: &mut Context<Self>) {
         struct OpenInWsl;
         let util::paths::WslPath { distro, path } = wsl_path;
@@ -10922,7 +10923,9 @@ pub async fn apply_restored_multiworkspace_state(
         let mut resolved_groups: Vec<SerializedProjectGroupState> = Vec::new();
         for serialized in project_groups.iter().cloned() {
             let SerializedProjectGroupState { key, expanded } = serialized.into_restored_state();
-            if key.path_list().paths().is_empty() {
+            if key.path_list().paths().is_empty()
+                || (!cfg!(feature = "full") && key.host().is_some())
+            {
                 continue;
             }
             let mut resolved_paths = Vec::new();
@@ -11882,6 +11885,7 @@ pub fn open_paths(
                         })
                 });
 
+                #[cfg(feature = "full")]
                 if let Some(window) = creation_window {
                     window
                         .update(cx, |multi_workspace, _, cx| {

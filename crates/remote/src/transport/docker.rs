@@ -1,3 +1,5 @@
+#[cfg(any(test, feature = "full"))]
+use crate::transport::parse_platform;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
@@ -34,7 +36,6 @@ use crate::{
     RemotePlatform,
     command::RemoteCommand,
     remote_client::{CommandTemplate, Interactive},
-    transport::parse_platform,
 };
 
 #[derive(
@@ -58,6 +59,7 @@ pub struct DockerConnectionOptions {
     pub remote_env: BTreeMap<String, String>,
 }
 
+#[cfg(any(test, feature = "full"))]
 pub(crate) struct DockerExecConnection {
     remote_dir_for_server: String,
     remote_binary_relpath: Option<Arc<RelPath>>,
@@ -68,6 +70,7 @@ pub(crate) struct DockerExecConnection {
     shell: String,
 }
 
+#[cfg(any(test, feature = "full"))]
 impl DockerExecConnection {
     fn remote_binary_path(&self) -> Result<String> {
         let relative_path = self
@@ -742,6 +745,7 @@ impl DockerExecConnection {
 }
 
 #[async_trait(?Send)]
+#[cfg(any(test, feature = "full"))]
 impl RemoteConnection for DockerExecConnection {
     fn has_wsl_interop(&self) -> bool {
         false
@@ -1034,8 +1038,10 @@ impl RemoteConnection for DockerExecConnection {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 const EXIT_AFTER_UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+#[cfg(any(test, feature = "full"))]
 fn push_environment<'a>(
     args: &mut Vec<String>,
     environment: impl IntoIterator<Item = (&'a String, &'a String)>,
@@ -1050,6 +1056,7 @@ fn push_environment<'a>(
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 fn redact_arguments(docker_cli: &str, subcommand: &str, args: &[impl AsRef<str>]) -> String {
     let mut redacted = format!("{docker_cli:?} {subcommand:?}");
     let mut next_argument_is_environment = false;
@@ -1071,6 +1078,7 @@ fn redact_arguments(docker_cli: &str, subcommand: &str, args: &[impl AsRef<str>]
     redacted
 }
 
+#[cfg(any(test, feature = "full"))]
 fn docker_command_error(
     docker_cli: &str,
     subcommand: &str,
@@ -1084,6 +1092,7 @@ fn docker_command_error(
     )
 }
 
+#[cfg(any(test, feature = "full"))]
 fn redact_environment(assignment: &str) -> String {
     match assignment.split_once('=') {
         Some((name, _)) => format!("{name}=<redacted>"),
@@ -1092,6 +1101,7 @@ fn redact_environment(assignment: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
     #[cfg(unix)]

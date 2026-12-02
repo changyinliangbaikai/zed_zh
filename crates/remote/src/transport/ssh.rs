@@ -1,8 +1,9 @@
+#[cfg(any(test, feature = "full"))]
+use crate::transport::{HOME_DIR_ARGS, HOME_DIR_PROGRAM, parse_home_dir, parse_platform, parse_shell};
 use crate::{
     RemoteArch, RemoteClientDelegate, RemoteOs, RemotePlatform,
     command::{RemoteCommand, home_relative_path, home_stdio_launcher_command},
     remote_client::{CommandTemplate, Interactive, RemoteConnection, RemoteConnectionOptions},
-    transport::{HOME_DIR_ARGS, HOME_DIR_PROGRAM, parse_home_dir, parse_platform, parse_shell},
 };
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
@@ -40,8 +41,10 @@ use util::{
 };
 
 /// How long to wait for SSH to connect when no askpass prompt has opened.
+#[cfg(any(test, feature = "full"))]
 const SSH_CONNECTION_PROMPT_TIMEOUT: Duration = Duration::from_secs(17);
 
+#[cfg(any(test, feature = "full"))]
 pub(crate) struct SshRemoteConnection {
     socket: SshSocket,
     master_process: Mutex<Option<MasterProcess>>,
@@ -122,6 +125,7 @@ fn bracket_ipv6(host: &str) -> String {
 
 // Quote paths for sftp batch parsing and double backslashes for POSIX glob();
 // Win32-OpenSSH accepts the same encoding.
+#[cfg(any(test, feature = "full"))]
 fn escape_sftp_path(path: &str) -> String {
     let mut escaped = String::with_capacity(path.len() + 2);
     escaped.push('"');
@@ -135,6 +139,7 @@ fn escape_sftp_path(path: &str) -> String {
     escaped
 }
 
+#[cfg(any(test, feature = "full"))]
 fn sftp_put_command(source_path: &str, destination_path: &str) -> String {
     let source = escape_sftp_path(source_path);
     let destination = escape_sftp_path(destination_path);
@@ -171,6 +176,7 @@ impl From<settings_content::SshConnection> for SshConnectionOptions {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 struct SshSocket {
     connection_options: SshConnectionOptions,
     #[cfg(not(windows))]
@@ -181,12 +187,14 @@ struct SshSocket {
     _proxy: askpass::PasswordProxy,
 }
 
+#[cfg(any(test, feature = "full"))]
 struct RemoteEnvironment {
     shell: String,
     platform: RemotePlatform,
     os_version: Option<String>,
 }
 
+#[cfg(any(test, feature = "full"))]
 impl RemoteEnvironment {
     fn posix_script() -> String {
         r#"
@@ -300,11 +308,13 @@ impl RemoteEnvironment {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 struct MasterProcess {
     process: Child,
 }
 
 #[cfg(not(windows))]
+#[cfg(any(test, feature = "full"))]
 impl MasterProcess {
     pub fn new(
         askpass_script_path: &std::ffi::OsStr,
@@ -351,6 +361,7 @@ impl MasterProcess {
 }
 
 #[cfg(windows)]
+#[cfg(any(test, feature = "full"))]
 impl MasterProcess {
     const CONNECTION_ESTABLISHED_MAGIC: &str = "ZED_SSH_CONNECTION_ESTABLISHED";
 
@@ -411,12 +422,14 @@ impl MasterProcess {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 impl AsRef<Child> for MasterProcess {
     fn as_ref(&self) -> &Child {
         &self.process
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 impl AsMut<Child> for MasterProcess {
     fn as_mut(&mut self) -> &mut Child {
         &mut self.process
@@ -424,6 +437,7 @@ impl AsMut<Child> for MasterProcess {
 }
 
 #[async_trait(?Send)]
+#[cfg(any(test, feature = "full"))]
 impl RemoteConnection for SshRemoteConnection {
     async fn kill(&self) -> Result<()> {
         self.killed.store(true, Ordering::Release);
@@ -723,6 +737,7 @@ impl RemoteConnection for SshRemoteConnection {
 /// Check if the user already has an active SSH ControlMaster session for the
 /// given destination. See: https://github.com/zed-industries/zed/issues/45271
 #[cfg(not(windows))]
+#[cfg(any(test, feature = "full"))]
 async fn find_existing_control_master(
     connection_options: &SshConnectionOptions,
 ) -> Option<PathBuf> {
@@ -800,6 +815,7 @@ async fn find_existing_control_master(
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 impl SshRemoteConnection {
     pub(crate) async fn new(
         connection_options: SshConnectionOptions,
@@ -1491,6 +1507,7 @@ impl SshRemoteConnection {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 impl SshSocket {
     #[cfg(not(windows))]
     async fn new(options: SshConnectionOptions, socket_path: PathBuf) -> Result<Self> {
@@ -1765,6 +1782,7 @@ impl SshSocket {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 async fn command_output(mut command: Command, input: Option<&[u8]>) -> Result<String> {
     let (output, write_result) = if let Some(input) = input {
         let mut child = command.kill_on_drop(true).spawn()?;
@@ -1792,6 +1810,7 @@ async fn command_output(mut command: Command, input: Option<&[u8]>) -> Result<St
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+#[cfg(any(test, feature = "full"))]
 async fn probe_environment_posix(
     stdin_command: Command,
     argument_command: impl FnOnce() -> Command,
@@ -2088,6 +2107,7 @@ impl SshConnectionOptions {
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 fn build_command_posix(
     input_program: Option<String>,
     input_args: &[String],
@@ -2139,6 +2159,7 @@ fn build_command_posix(
     ))
 }
 
+#[cfg(any(test, feature = "full"))]
 fn posix_working_dir_prefix(
     working_dir: Option<String>,
     ssh_path_style: PathStyle,
@@ -2180,6 +2201,7 @@ fn posix_working_dir_prefix(
     Ok(exec)
 }
 
+#[cfg(any(test, feature = "full"))]
 fn ssh_command_template(
     ssh_options: Vec<String>,
     port_forward: Option<(u16, String, u16)>,
@@ -2221,6 +2243,7 @@ fn ssh_command_template(
     }
 }
 
+#[cfg(any(test, feature = "full"))]
 fn build_command_windows(
     input_program: Option<String>,
     input_args: &[String],
@@ -2331,6 +2354,7 @@ fn build_command_windows(
 }
 
 #[cfg(test)]
+#[cfg(any(test, feature = "full"))]
 mod tests {
     use super::*;
 

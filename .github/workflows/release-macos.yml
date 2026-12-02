@@ -57,6 +57,8 @@ jobs:
           key: ${{ steps.toolchain.outputs.sdk-build }}-${{ hashFiles('.cargo/bundle-config.toml', 'script/bundle-mac', 'script/generate-licenses') }}
           # The default branch's cache is visible from every versioned release branch.
           save-if: ${{ github.ref_name == github.event.repository.default_branch }}
+      - name: Check the local editor dependencies
+        run: script/check-local-editor-dependencies aarch64-apple-darwin
       - name: Build the Apple Silicon disk image
         id: bundle
         if: startsWith(github.ref, 'refs/heads/release/zed-zh-v') || steps.rust-cache.outputs.cache-hit != 'true'

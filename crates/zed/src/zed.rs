@@ -9,6 +9,7 @@ pub(crate) mod move_to_applications;
 mod open_listener;
 mod open_url_modal;
 mod quick_action_bar;
+#[cfg(feature = "full")]
 pub mod remote_debug;
 pub mod telemetry_log;
 #[cfg(all(target_os = "macos", feature = "visual-tests"))]
@@ -68,6 +69,7 @@ use project::{
 };
 use project_panel::ProjectPanel;
 use quick_action_bar::QuickActionBar;
+#[cfg(feature = "full")]
 use recent_projects::open_remote_project;
 use release_channel::{AppCommitSha, AppVersion, ReleaseChannel};
 use rope::Rope;
@@ -639,6 +641,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
         let line_ending_indicator =
             cx.new(|_| line_ending_selector::LineEndingIndicator::default());
         let git_blame_status = cx.new(|_| git_ui::GitBlameStatus::default());
+        #[cfg(feature = "full")]
         let merge_conflict_indicator =
             cx.new(|cx| git_ui::MergeConflictIndicator::new(workspace, cx));
         workspace.status_bar().update(cx, |status_bar, cx| {
@@ -647,6 +650,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             status_bar.add_left_item(diagnostic_summary, window, cx);
             status_bar.add_left_item(active_file_name, window, cx);
             status_bar.add_left_item(git_blame_status, window, cx);
+            #[cfg(feature = "full")]
             status_bar.add_left_item(merge_conflict_indicator, window, cx);
             status_bar.add_left_item(activity_indicator, window, cx);
             #[cfg(feature = "full")]
@@ -1147,60 +1151,63 @@ fn register_actions(
                 window,
                 cx,
             );
-        })
-        .register_action(|workspace, action: &zed_actions::OpenRemote, window, cx| {
-            if !action.from_existing_connection {
-                cx.propagate();
+        });
+
+    #[cfg(feature = "full")]
+    workspace.register_action(|workspace, action: &zed_actions::OpenRemote, window, cx| {
+        if !action.from_existing_connection {
+            cx.propagate();
+            return;
+        }
+        // You need existing remote connection to open it this way
+        if workspace.project().read(cx).is_local() {
+            return;
+        }
+        let create_new_window = action.create_new_window.unwrap_or_else(|| {
+            matches!(
+                WorkspaceSettings::get_global(cx).default_open_behavior,
+                DefaultOpenBehavior::NewWindow
+            )
+        });
+        telemetry::event!("Project Opened");
+        let paths = workspace.prompt_for_open_path(
+            PathPromptOptions {
+                files: true,
+                directories: true,
+                multiple: true,
+                prompt: None,
+            },
+            DirectoryLister::Project(workspace.project().clone()),
+            if create_new_window {
+                OpenPathPromptMode::NewWindow
+            } else {
+                OpenPathPromptMode::CurrentWindow
+            },
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(result) = paths.await.log_err().flatten() else {
                 return;
+            };
+            if let Some(task) = this
+                .update_in(cx, |this, window, cx| {
+                    open_new_ssh_project_from_project(
+                        this,
+                        result.paths,
+                        result.open_in_new_window,
+                        window,
+                        cx,
+                    )
+                })
+                .log_err()
+            {
+                task.await.log_err();
             }
-            // You need existing remote connection to open it this way
-            if workspace.project().read(cx).is_local() {
-                return;
-            }
-            let create_new_window = action.create_new_window.unwrap_or_else(|| {
-                matches!(
-                    WorkspaceSettings::get_global(cx).default_open_behavior,
-                    DefaultOpenBehavior::NewWindow
-                )
-            });
-            telemetry::event!("Project Opened");
-            let paths = workspace.prompt_for_open_path(
-                PathPromptOptions {
-                    files: true,
-                    directories: true,
-                    multiple: true,
-                    prompt: None,
-                },
-                DirectoryLister::Project(workspace.project().clone()),
-                if create_new_window {
-                    OpenPathPromptMode::NewWindow
-                } else {
-                    OpenPathPromptMode::CurrentWindow
-                },
-                window,
-                cx,
-            );
-            cx.spawn_in(window, async move |this, cx| {
-                let Some(result) = paths.await.log_err().flatten() else {
-                    return;
-                };
-                if let Some(task) = this
-                    .update_in(cx, |this, window, cx| {
-                        open_new_ssh_project_from_project(
-                            this,
-                            result.paths,
-                            result.open_in_new_window,
-                            window,
-                            cx,
-                        )
-                    })
-                    .log_err()
-                {
-                    task.await.log_err();
-                }
-            })
-            .detach()
         })
+        .detach()
+    });
+    workspace
         .register_action({
             let fs = app_state.fs.clone();
             move |_, action: &zed_actions::IncreaseUiFontSize, _window, cx| {
@@ -1445,6 +1452,7 @@ fn register_actions(
         });
     }
 
+    #[cfg(feature = "full")]
     workspace.register_action(sidebar::dump_workspace_info);
 
     #[cfg(debug_assertions)]
@@ -2482,6 +2490,7 @@ fn initialize_new_window(
     workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
 }
 
+#[cfg(feature = "full")]
 pub fn open_new_ssh_project_from_project(
     workspace: &mut Workspace,
     paths: Vec<PathBuf>,
@@ -3105,6 +3114,7 @@ mod tests {
             .unwrap();
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_open_remote_from_existing_connection_reuses_window(
         cx: &mut TestAppContext,
@@ -4048,6 +4058,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_open_remote_project_readme(
         cx: &mut TestAppContext,
@@ -10495,6 +10506,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "full")]
     #[gpui::test]
     async fn test_startup_file_request_restores_local_windows_only(
         cx: &mut TestAppContext,

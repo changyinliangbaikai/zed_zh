@@ -18,7 +18,11 @@ required-features = ["test-support"]
 path = "tests/integration/project_tests.rs"
 
 [features]
+full = [
+    "dep:context_server",
+]
 test-support = [
+    "full",
     "buffer_diff/test-support",
     "client/test-support",
     "language/test-support",
@@ -44,7 +48,7 @@ buffer_diff.workspace = true
 client.workspace = true
 clock.workspace = true
 collections.workspace = true
-context_server.workspace = true
+context_server = { workspace = true, optional = true }
 credentials_provider.workspace = true
 dap.workspace = true
 encoding_rs.workspace = true

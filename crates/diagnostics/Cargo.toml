@@ -12,8 +12,13 @@ workspace = true
 path = "src/diagnostics.rs"
 doctest = false
 
+[features]
+full = [
+    "dep:agent_settings",
+]
+
 [dependencies]
-agent_settings.workspace = true
+agent_settings = { workspace = true, optional = true }
 anyhow.workspace = true
 collections.workspace = true
 ctor.workspace = true

@@ -12,6 +12,19 @@ workspace = true
 
 [features]
 full = [
+    "cli/full",
+    "extension_host/full",
+    "file_finder/full",
+    "gpui_platform/screen-capture",
+    "dep:dev_container",
+    "git_ui_core/full",
+    "recent_projects/full",
+    "remote/full",
+    "project/full",
+    "diagnostics/full",
+    "title_bar/full",
+    "workspace/full",
+    "dep:agent_settings",
     "dep:acp_thread",
     "dep:acp_tools",
     "dep:agent-client-protocol",
@@ -34,6 +47,7 @@ full = [
     "dep:web_search",
     "dep:web_search_providers",
     "git_ui/call",
+    "git_ui/full",
     "language_tools/full",
     "settings_ui/full",
 ]
@@ -97,7 +111,7 @@ activity_indicator.workspace = true
 agent-client-protocol = { workspace = true, optional = true }
 agent = { workspace = true, optional = true }
 agent_servers = { workspace = true, optional = true }
-agent_settings.workspace = true
+agent_settings = { workspace = true, optional = true }
 agent_skills = { workspace = true, optional = true }
 agent_ui = { workspace = true, features = ["audio"], optional = true }
 anyhow.workspace = true
@@ -129,7 +143,7 @@ db.workspace = true
 debug_adapter_extension.workspace = true
 debugger_tools.workspace = true
 debugger_ui.workspace = true
-dev_container.workspace = true
+dev_container = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor.workspace = true
 encoding_selector.workspace = true
@@ -149,7 +163,6 @@ git_ui_core.workspace = true
 go_to_line.workspace = true
 gpui = { workspace = true, features = ["profiler", "stacker"] }
 gpui_platform = { workspace = true, features = [
-    "screen-capture",
     "font-kit",
     "wayland",
     "x11",

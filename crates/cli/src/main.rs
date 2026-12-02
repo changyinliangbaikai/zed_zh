@@ -110,6 +110,7 @@ struct Args {
     #[arg(long)]
     zed: Option<PathBuf>,
     /// Run zed in dev-server mode
+    #[cfg(feature = "full")]
     #[arg(long)]
     dev_server_token: Option<String>,
     /// The username and WSL distribution to use when opening paths. If not specified,
@@ -121,7 +122,7 @@ struct Args {
     /// Example: `me@Ubuntu` or `Ubuntu`.
     ///
     /// WARN: You should not fill in this field by hand.
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     #[arg(long, value_name = "USER@DISTRO")]
     wsl: Option<String>,
     /// Not supported in Zed CLI, only supported on Zed binary
@@ -136,6 +137,7 @@ struct Args {
     ///
     /// Automatically triggers "Reopen in Dev Container" if a `.devcontainer/`
     /// configuration is found in the project directory.
+    #[cfg(feature = "full")]
     #[arg(long)]
     dev_container: bool,
     /// Pairs of file paths to diff. Can be specified multiple times.
@@ -386,6 +388,7 @@ mod tests {
     }
 }
 
+#[cfg(all(target_os = "windows", feature = "full"))]
 fn parse_path_in_wsl(source: &str, wsl: &str) -> Result<String> {
     let mut source = PathWithPosition::parse_str(source);
 
@@ -626,10 +629,8 @@ fn run() -> Result<()> {
         let _ = temp_dir.keep();
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", feature = "full"))]
     let wsl = args.wsl.as_ref();
-    #[cfg(not(target_os = "windows"))]
-    let wsl = None;
 
     for path in args.paths_with_position.iter() {
         if URL_PREFIX.iter().any(|&prefix| path.starts_with(prefix)) {
@@ -644,13 +645,18 @@ fn run() -> Result<()> {
             paths.push(tmp_file.path().to_string_lossy().into_owned());
             let (tmp_file, _) = tmp_file.keep()?;
             anonymous_fd_tmp_files.push((file, tmp_file));
-        } else if let Some(wsl) = wsl {
-            urls.push(format!("file://{}", parse_path_in_wsl(path, wsl)?));
         } else {
+            #[cfg(all(target_os = "windows", feature = "full"))]
+            if let Some(wsl) = wsl {
+                urls.push(format!("file://{}", parse_path_in_wsl(path, wsl)?));
+                continue;
+            }
+
             paths.push(parse_path_with_position(path)?);
         }
     }
 
+    #[cfg(feature = "full")]
     anyhow::ensure!(
         args.dev_server_token.is_none(),
         "Dev servers were removed in v0.157.x please upgrade to SSH remoting: https://zed.dev/docs/remote-development"
@@ -672,10 +678,14 @@ fn run() -> Result<()> {
                 let (_, handshake) = server.accept().context("Handshake after Zed spawn")?;
                 let (tx, rx) = (handshake.requests, handshake.responses);
 
-                #[cfg(target_os = "windows")]
+                #[cfg(all(target_os = "windows", feature = "full"))]
                 let wsl = args.wsl;
-                #[cfg(not(target_os = "windows"))]
+                #[cfg(not(all(target_os = "windows", feature = "full")))]
                 let wsl = None;
+                #[cfg(feature = "full")]
+                let dev_container = args.dev_container;
+                #[cfg(not(feature = "full"))]
+                let dev_container = false;
 
                 let open_request = CliRequest::Open {
                     paths,
@@ -687,7 +697,7 @@ fn run() -> Result<()> {
                     open_behavior,
                     env,
                     user_data_dir: user_data_dir_for_thread,
-                    dev_container: args.dev_container,
+                    dev_container,
                     cwd: env::current_dir().ok(),
                 };
 

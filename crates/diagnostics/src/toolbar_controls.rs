@@ -1,4 +1,5 @@
 use crate::{BufferDiagnosticsEditor, ProjectDiagnosticsEditor, ToggleDiagnosticsRefresh};
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use gpui::{Context, EventEmitter, ParentElement, Render, Window};
 use language::DiagnosticEntry;
@@ -49,7 +50,10 @@ impl Render for ToolbarControls {
             None => {}
         }
 
+        #[cfg(feature = "full")]
         let is_agent_enabled = AgentSettings::get_global(cx).enabled(cx);
+        #[cfg(not(feature = "full"))]
+        let is_agent_enabled = false;
 
         let (warning_tooltip, warning_color) = if include_warnings {
             (t!("diagnostics.toolbar.exclude_warnings"), Color::Warning)

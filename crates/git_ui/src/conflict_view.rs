@@ -1,3 +1,4 @@
+#[cfg(feature = "full")]
 use agent_settings::AgentSettings;
 use collections::{HashMap, HashSet};
 use editor::{
@@ -338,7 +339,10 @@ fn render_conflict_buttons(
     editor: WeakEntity<Editor>,
     cx: &mut BlockContext,
 ) -> AnyElement {
+    #[cfg(feature = "full")]
     let is_ai_enabled = AgentSettings::get_global(cx).enabled(cx);
+    #[cfg(not(feature = "full"))]
+    let is_ai_enabled = false;
 
     h_flex()
         .id(cx.block_id)
@@ -470,6 +474,7 @@ fn render_conflict_buttons(
         .into_any()
 }
 
+#[cfg(feature = "full")]
 fn collect_conflicted_file_paths(project: &Project, cx: &App) -> Vec<String> {
     let git_store = project.git_store().read(cx);
     let mut paths = Vec::new();
@@ -544,6 +549,7 @@ pub(crate) fn resolve_conflict(
     })
 }
 
+#[cfg(feature = "full")]
 pub struct MergeConflictIndicator {
     project: Entity<Project>,
     conflicted_paths: Vec<String>,
@@ -552,6 +558,7 @@ pub struct MergeConflictIndicator {
     _subscription: Subscription,
 }
 
+#[cfg(feature = "full")]
 impl MergeConflictIndicator {
     pub fn new(workspace: &Workspace, cx: &mut Context<Self>) -> Self {
         let project = workspace.project().clone();
@@ -629,6 +636,7 @@ impl MergeConflictIndicator {
     }
 }
 
+#[cfg(feature = "full")]
 impl Render for MergeConflictIndicator {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let agent_settings = AgentSettings::get_global(cx);
@@ -707,6 +715,7 @@ impl Render for MergeConflictIndicator {
     }
 }
 
+#[cfg(feature = "full")]
 impl StatusItemView for MergeConflictIndicator {
     fn set_active_pane_item(
         &mut self,
