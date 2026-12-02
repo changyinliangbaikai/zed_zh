@@ -1,10 +1,10 @@
 use gpui::{Action as _, App, SharedString};
 use itertools::Itertools as _;
 use settings::{
-    EditPredictionDataCollectionChoice, LanguageSettingsContent, SemanticTokens, SettingsContent,
+    LanguageSettingsContent, SemanticTokens, SettingsContent,
 };
 #[cfg(feature = "full")]
-use settings::{AudioInputDeviceName, AudioOutputDeviceName};
+use settings::{AudioInputDeviceName, AudioOutputDeviceName, EditPredictionDataCollectionChoice};
 use std::sync::{Arc, OnceLock};
 use strum::{EnumMessage, IntoDiscriminant as _, VariantArray};
 use theme::SystemAppearance;

@@ -473,7 +473,7 @@ pub fn init(cx: &mut App) {
         });
     }
 
-    cx.observe_new(|workspace: &mut workspace::Workspace, _, cx| {
+    cx.observe_new(|workspace: &mut workspace::Workspace, _, _cx| {
         workspace
             .register_action(|_, action: &OpenSettingsAt, window, cx| {
                 let window_handle = window.window_handle().downcast::<MultiWorkspace>();
@@ -513,7 +513,7 @@ pub fn init(cx: &mut App) {
             });
 
         #[cfg(feature = "full")]
-        if !settings::is_local_editor(cx) {
+        if !settings::is_local_editor(_cx) {
             workspace
                 .register_action(
                     |_, _: &zed_actions::assistant::OpenSkillCreator, window, cx| {
@@ -2744,7 +2744,10 @@ impl SettingsWindow {
     fn open_navbar_entry_page(&mut self, navbar_entry: usize) {
         // Navigating to another page dismisses the transient "copied share
         // link" checkmark shown on a Skills page row.
-        self.last_copied_skill_directory_path = None;
+        #[cfg(feature = "full")]
+        {
+            self.last_copied_skill_directory_path = None;
+        }
 
         if !self.is_nav_entry_visible(navbar_entry) {
             self.open_first_nav_page();
@@ -2871,7 +2874,10 @@ impl SettingsWindow {
             telemetry::event!("Setting Project Clicked");
         }
 
-        self.last_copied_skill_directory_path = None;
+        #[cfg(feature = "full")]
+        {
+            self.last_copied_skill_directory_path = None;
+        }
 
         let sub_page_stack = std::mem::take(&mut self.sub_page_stack);
         self.build_ui(window, cx);
